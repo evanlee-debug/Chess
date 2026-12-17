@@ -1,15 +1,15 @@
 services:
   - type: web
-    name: chess-church
+    name: chesseon
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 22.14.0
+        value: 22.24.0
       - key: SESSION_SECRET
         generateValue: true
