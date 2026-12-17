@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
-import {signInWithGooglePopup} from '../firebase';
+import {auth, signInWithGooglePopup} from '../firebase';
 import {
   authenticateWithFirebaseToken,
   registerWebsiteAccount,
@@ -152,8 +152,10 @@ export function AccountGate({
 
     setBusy(true);
     try {
+      const freshToken =
+        (await auth.currentUser?.getIdToken().catch(() => null)) || pendingGoogle.idToken;
       const res = await authenticateWithFirebaseToken({
-        idToken: pendingGoogle.idToken,
+        idToken: freshToken,
         mode: 'complete',
         username: cleanUser,
         displayName: pendingGoogle.displayName.trim() || cleanUser,

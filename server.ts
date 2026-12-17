@@ -2025,6 +2025,7 @@ async function startServer() {
     lastMove: {from: string; to: string} | null;
     lastSan: string | null;
     lastLan: string | null;
+    finishedAt?: number;
   }
 
   const wss = new WebSocketServer({noServer: true});
@@ -2035,6 +2036,8 @@ async function startServer() {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
+      } else if (process.env.NODE_ENV === 'production') {
+        socket.destroy();
       }
     } catch {
       socket.destroy();
@@ -2090,6 +2093,7 @@ async function startServer() {
   const endRoom = (room: LiveRoom, result: '1-0' | '0-1' | '1/2-1/2', reason: string) => {
     if (room.status === 'finished') return;
     room.status = 'finished';
+    room.finishedAt = Date.now();
     broadcastRoomState(room);
     const overPayload = {
       type: 'game_over',
@@ -2383,6 +2387,29 @@ async function startServer() {
       playersByWs.delete(ws);
     });
   });
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const [code, room] of rooms.entries()) {
+      if (room.status === 'finished') {
+        if (room.finishedAt && now - room.finishedAt > 5 * 60_000) {
+          rooms.delete(code);
+        }
+        continue;
+      }
+      if (room.status !== 'active') continue;
+      const elapsed = Math.max(0, now - room.lastTickAt);
+      if (room.chess.turn() === 'w') {
+        if (room.whiteMs - elapsed <= 0) {
+          room.whiteMs = 0;
+          endRoom(room, '0-1', 'White flagged on time');
+        }
+      } else if (room.blackMs - elapsed <= 0) {
+        room.blackMs = 0;
+        endRoom(room, '1-0', 'Black flagged on time');
+      }
+    }
+  }, 1000).unref();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ChessEon server listening on http://0.0.0.0:${PORT}`);

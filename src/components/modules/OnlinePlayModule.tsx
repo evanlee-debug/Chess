@@ -177,6 +177,13 @@ export function OnlinePlayModule({
   const playerColorRef = useRef<'w' | 'b'>('w');
   const matchTcRef = useRef<TimeControl>(TIME_CONTROLS[3]);
   const opponentRef = useRef(opponent);
+  const settingsRef = useRef(settings);
+  const accountProfileRef = useRef(accountProfile);
+  const currentPlayerRatingRef = useRef(currentPlayerRating);
+  const selectedTcRef = useRef(selectedTc);
+  const finishMatchRef = useRef<
+    (result: '1-0' | '0-1' | '1/2-1/2', reason: string, overridePgn?: string) => void
+  >(() => {});
 
   useEffect(() => {
     playerColorRef.current = playerColor;
@@ -189,6 +196,22 @@ export function OnlinePlayModule({
   useEffect(() => {
     opponentRef.current = opponent;
   }, [opponent]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    accountProfileRef.current = accountProfile;
+  }, [accountProfile]);
+
+  useEffect(() => {
+    currentPlayerRatingRef.current = currentPlayerRating;
+  }, [currentPlayerRating]);
+
+  useEffect(() => {
+    selectedTcRef.current = selectedTc;
+  }, [selectedTc]);
 
   const finishMatch = useCallback(
     (result: '1-0' | '0-1' | '1/2-1/2', reason: string, overridePgn?: string) => {
@@ -233,13 +256,19 @@ export function OnlinePlayModule({
     [accountProfile.displayName, matchMode, onAchievementUnlock, onGameComplete, ratings, settings],
   );
 
-  // Connect & maintain real WebSocket (/ws) session
+  useEffect(() => {
+    finishMatchRef.current = finishMatch;
+  }, [finishMatch]);
+
+  // Connect & maintain real WebSocket (/ws) session without tearing down on settings/rating changes
   useEffect(() => {
     let closedByCleanup = false;
+    let reconnectTimer: number | null = null;
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
 
     const connect = () => {
+      if (closedByCleanup) return;
       try {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
@@ -247,13 +276,14 @@ export function OnlinePlayModule({
         ws.onopen = () => {
           setWsStatus('connected');
           setWsNotice(null);
+          const prof = accountProfileRef.current;
           ws.send(
             JSON.stringify({
               type: 'auth_hello',
-              displayName: accountProfile.displayName,
-              username: accountProfile.username,
-              elo: currentPlayerRating,
-              equippedBadgeId: accountProfile.equippedBadgeId ?? null,
+              displayName: prof.displayName,
+              username: prof.username,
+              elo: currentPlayerRatingRef.current,
+              equippedBadgeId: prof.equippedBadgeId ?? null,
             }),
           );
           const urlRoom = new URLSearchParams(window.location.search)
@@ -263,7 +293,13 @@ export function OnlinePlayModule({
             .slice(0, 24);
           if (urlRoom && !autoJoinedRoomRef.current) {
             autoJoinedRoomRef.current = true;
-            ws.send(JSON.stringify({type: 'join_room', roomCode: urlRoom, tc: selectedTc.id}));
+            ws.send(
+              JSON.stringify({
+                type: 'join_room',
+                roomCode: urlRoom,
+                tc: selectedTcRef.current.id,
+              }),
+            );
           }
         };
 
@@ -312,7 +348,7 @@ export function OnlinePlayModule({
             setRoomChat([]);
             setPracticeSteps([]);
             setInMatch(true);
-            playChessSound('gameStart', settings);
+            playChessSound('gameStart', settingsRef.current);
           } else if (msg.type === 'room_state') {
             const myColor: 'w' | 'b' = msg.yourColor === 'b' ? 'b' : 'w';
             setPlayerColor(myColor);
@@ -344,7 +380,7 @@ export function OnlinePlayModule({
                 if (!prev || prev.from !== lm.from || prev.to !== lm.to) {
                   playChessSound(
                     chessRef.current.isCheck() ? 'check' : 'move',
-                    settings,
+                    settingsRef.current,
                   );
                 }
                 return lm;
@@ -360,7 +396,11 @@ export function OnlinePlayModule({
               msg.result === '1-0' || msg.result === '0-1'
                 ? (msg.result as '1-0' | '0-1')
                 : '1/2-1/2';
-            finishMatch(result, String(msg.reason ?? 'Game Over'), String(msg.pgn ?? ''));
+            finishMatchRef.current(
+              result,
+              String(msg.reason ?? 'Game Over'),
+              String(msg.pgn ?? ''),
+            );
           } else if (msg.type === 'chat') {
             setRoomChat((prev) => [
               ...prev,
@@ -376,28 +416,28 @@ export function OnlinePlayModule({
         ws.onclose = () => {
           if (!closedByCleanup) {
             setWsStatus('offline');
+            if (reconnectTimer) window.clearTimeout(reconnectTimer);
+            reconnectTimer = window.setTimeout(connect, 3000);
           }
         };
       } catch {
         setWsStatus('offline');
+        if (!closedByCleanup) {
+          if (reconnectTimer) window.clearTimeout(reconnectTimer);
+          reconnectTimer = window.setTimeout(connect, 3000);
+        }
       }
     };
 
     connect();
     return () => {
       closedByCleanup = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [
-    accountProfile.displayName,
-    accountProfile.equippedBadgeId,
-    accountProfile.username,
-    currentPlayerRating,
-    finishMatch,
-    settings,
-  ]);
+  }, []);
 
-  // Keep auth_hello synced when equipped badge changes
+  // Keep auth_hello synced when profile or rating changes
   useEffect(() => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {

@@ -2,6 +2,7 @@ import {initializeApp} from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  onAuthStateChanged,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -18,7 +19,10 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({prompt: 'select_account'});
 
+let connectionChecked = false;
 async function testConnection(): Promise<void> {
+  if (connectionChecked) return;
+  connectionChecked = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -28,7 +32,11 @@ async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    void testConnection();
+  }
+});
 
 export enum OperationType {
   CREATE = 'create',
