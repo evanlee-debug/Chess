@@ -1,0 +1,414 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Chess player account profile, ratings, theme & board preferences, and study progress without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarEmblem": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "experienceTier": {
+          "type": "string",
+          "enum": ["beginner", "club", "advanced", "master"]
+        },
+        "guildMotto": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ratings": {
+          "type": "object"
+        },
+        "settings": {
+          "type": "object"
+        },
+        "completedLessons": {
+          "type": "array"
+        },
+        "masteryMap": {
+          "type": "object"
+        },
+        "unlockedAchievements": {
+          "type": "array"
+        },
+        "equippedBadgeId": {
+          "type": ["string", "null"],
+          "maxLength": 64
+        },
+        "botsDefeated": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "displayName",
+        "avatarEmblem",
+        "experienceTier",
+        "guildMotto",
+        "ratings",
+        "settings",
+        "completedLessons",
+        "masteryMap",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII document containing verified email for the owning user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "ArchivedGameRecord": {
+      "title": "ArchivedGameRecord",
+      "description": "Completed chess game saved in a user's personal archive.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "whiteName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "blackName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "whiteElo": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "blackElo": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "playerColor": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "result": {
+          "type": "string",
+          "enum": ["1-0", "0-1", "1/2-1/2"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pgn": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "startingFen": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "variant": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "id",
+        "date",
+        "mode",
+        "whiteName",
+        "blackName",
+        "whiteElo",
+        "blackElo",
+        "playerColor",
+        "result",
+        "reason",
+        "pgn",
+        "createdAt"
+      ]
+    },
+    "CustomBotRecord": {
+      "title": "CustomBotRecord",
+      "description": "User-created custom chess opponent.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "elo": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "tier": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "personality": {
+          "type": "string",
+          "enum": ["aggressive", "positional", "chaotic", "engine"]
+        },
+        "trashTalk": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "id",
+        "name",
+        "elo",
+        "tier",
+        "avatar",
+        "tagline",
+        "personality",
+        "trashTalk",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomLineRecord": {
+      "title": "CustomLineRecord",
+      "description": "User-created opening or gambit repertoire line.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "eco": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "side": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "style": {
+          "type": "string",
+          "enum": ["aggressive", "solid"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "moves": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "id",
+        "name",
+        "eco",
+        "side",
+        "style",
+        "description",
+        "moves",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public zero-PII competitive leaderboard summary for a player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarEmblem": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "equippedBadgeId": {
+          "type": ["string", "null"],
+          "maxLength": 64
+        },
+        "rapid": {"type": "integer"},
+        "blitz": {"type": "integer"},
+        "bullet": {"type": "integer"},
+        "puzzle": {"type": "integer"},
+        "wins": {"type": "integer"},
+        "streakDays": {"type": "integer"},
+        "achievementCount": {"type": "integer"},
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "displayName",
+        "avatarEmblem",
+        "rapid",
+        "blitz",
+        "bullet",
+        "puzzle",
+        "wins",
+        "streakDays",
+        "achievementCount",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Player account profile, theme/board settings, ratings, and lesson/opening mastery."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateInfo"
+      },
+      "description": "Strictly isolated PII subcollection storing the account holder's verified email."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivedGameRecord"
+      },
+      "description": "Player's completed chess games archive."
+    },
+    "/users/{userId}/customBots/{botId}": {
+      "schema": {
+        "$ref": "#/entities/CustomBotRecord"
+      },
+      "description": "Player's custom chess bots."
+    },
+    "/users/{userId}/customLines/{lineId}": {
+      "schema": {
+        "$ref": "#/entities/CustomLineRecord"
+      },
+      "description": "Player's custom opening/gambit lines."
+    },
+    "/leaderboards/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public zero-PII leaderboard standings readable by signed-in players and writable strictly by the owner."
+    }
+  }
+}

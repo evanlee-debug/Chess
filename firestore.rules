@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-zA-Z0-9_]+$');
+    }
+
+    function isValidRatings(r) {
+      return r is map
+        && r.keys().hasAll(['bullet', 'blitz', 'rapid', 'puzzle', 'puzzleRushHigh', 'streakDays', 'wins', 'draws', 'losses'])
+        && r.keys().hasOnly(['bullet', 'blitz', 'rapid', 'puzzle', 'puzzleRushHigh', 'streakDays', 'wins', 'draws', 'losses'])
+        && r.bullet is int && r.bullet >= 100 && r.bullet <= 4000
+        && r.blitz is int && r.blitz >= 100 && r.blitz <= 4000
+        && r.rapid is int && r.rapid >= 100 && r.rapid <= 4000
+        && r.puzzle is int && r.puzzle >= 100 && r.puzzle <= 4500
+        && r.puzzleRushHigh is int && r.puzzleRushHigh >= 0 && r.puzzleRushHigh <= 500
+        && r.streakDays is int && r.streakDays >= 0 && r.streakDays <= 100000
+        && r.wins is int && r.wins >= 0 && r.wins <= 1000000
+        && r.draws is int && r.draws >= 0 && r.draws <= 1000000
+        && r.losses is int && r.losses >= 0 && r.losses <= 1000000;
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'uiTheme', 'boardTheme', 'pieceStyle', 'legalMoveDots', 'liveEvalBar',
+          'coordinates', 'premoves', 'autoQueen', 'rightClickDraw',
+          'handDrawHintLines', 'soundEnabled', 'soundVolume', 'flipped'
+        ])
+        && s.keys().hasOnly([
+          'religion', 'uiTheme', 'boardTheme', 'pieceStyle', 'legalMoveDots', 'liveEvalBar',
+          'coordinates', 'premoves', 'autoQueen', 'rightClickDraw',
+          'handDrawHintLines', 'soundEnabled', 'soundVolume', 'flipped',
+          'animationSpeed', 'showMoveClassification', 'confirmResign',
+          'highlightLastMove', 'highlightCheck', 'hintArrowStyle', 'editFxPreset', 'voiceAutoPlay'
+        ])
+        && (!('religion' in s) || (s.religion is string && s.religion.size() <= 24))
+        && s.uiTheme is string && s.uiTheme.size() <= 32
+        && s.boardTheme is string && s.boardTheme.size() <= 32
+        && s.pieceStyle is string && s.pieceStyle.size() <= 32
+        && s.legalMoveDots is bool
+        && s.liveEvalBar is bool
+        && s.coordinates is bool
+        && s.premoves is bool
+        && s.autoQueen is bool
+        && s.rightClickDraw is bool
+        && s.handDrawHintLines is bool
+        && s.soundEnabled is bool
+        && (s.soundVolume is float || s.soundVolume is int) && s.soundVolume >= 0 && s.soundVolume <= 1
+        && s.flipped is bool
+        && (!('animationSpeed' in s) || (s.animationSpeed is string && s.animationSpeed.size() <= 16))
+        && (!('showMoveClassification' in s) || s.showMoveClassification is bool)
+        && (!('confirmResign' in s) || s.confirmResign is bool)
+        && (!('highlightLastMove' in s) || s.highlightLastMove is bool)
+        && (!('highlightCheck' in s) || s.highlightCheck is bool)
+        && (!('hintArrowStyle' in s) || (s.hintArrowStyle is string && s.hintArrowStyle.size() <= 24))
+        && (!('editFxPreset' in s) || (s.editFxPreset is string && s.editFxPreset.size() <= 24))
+        && (!('voiceAutoPlay' in s) || s.voiceAutoPlay is bool);
+    }
+
+    function isValidStringList(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'displayName', 'avatarEmblem', 'experienceTier',
+          'guildMotto', 'ratings', 'settings', 'completedLessons', 'masteryMap',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'avatarEmblem', 'experienceTier',
+          'guildMotto', 'ratings', 'settings', 'completedLessons', 'masteryMap',
+          'unlockedAchievements', 'equippedBadgeId', 'botsDefeated',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && isValidUsername(data.username)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40
+        && data.avatarEmblem is string && data.avatarEmblem.size() >= 1 && data.avatarEmblem.size() <= 32
+        && data.experienceTier in ['beginner', 'club', 'advanced', 'master']
+        && data.guildMotto is string && data.guildMotto.size() <= 140
+        && isValidRatings(data.ratings)
+        && isValidSettings(data.settings)
+        && isValidStringList(data.completedLessons, 60, 64)
+        && data.masteryMap is map && data.masteryMap.keys().size() <= 100
+        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 80, 64))
+        && (!('equippedBadgeId' in data) || data.equippedBadgeId == null || (data.equippedBadgeId is string && data.equippedBadgeId.size() <= 64))
+        && (!('botsDefeated' in data) || isValidStringList(data.botsDefeated, 150, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArchivedGame(data, userId, gameId) {
+      return data.keys().hasAll([
+          'uid', 'id', 'date', 'mode', 'whiteName', 'blackName',
+          'whiteElo', 'blackElo', 'playerColor', 'result', 'reason', 'pgn', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'id', 'date', 'mode', 'whiteName', 'blackName',
+          'whiteElo', 'blackElo', 'playerColor', 'result', 'reason', 'pgn',
+          'startingFen', 'variant', 'createdAt'
+        ])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && isValidId(data.id) && data.id == gameId
+        && data.date is string && data.date.size() <= 40
+        && data.mode is string && data.mode.size() <= 64
+        && data.whiteName is string && data.whiteName.size() <= 64
+        && data.blackName is string && data.blackName.size() <= 64
+        && data.whiteElo is string && data.whiteElo.size() <= 20
+        && data.blackElo is string && data.blackElo.size() <= 20
+        && data.playerColor in ['w', 'b']
+        && data.result in ['1-0', '0-1', '1/2-1/2']
+        && data.reason is string && data.reason.size() <= 80
+        && data.pgn is string && data.pgn.size() <= 12000
+        && (!('startingFen' in data) || (data.startingFen is string && data.startingFen.size() <= 128))
+        && (!('variant' in data) || (data.variant is string && data.variant.size() <= 32))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomBot(data, userId, botId) {
+      return data.keys().hasAll([
+          'uid', 'id', 'name', 'elo', 'tier', 'avatar', 'tagline',
+          'personality', 'trashTalk', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'id', 'name', 'elo', 'tier', 'avatar', 'tagline',
+          'personality', 'trashTalk', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && isValidId(data.id) && data.id == botId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.elo is string && data.elo.size() >= 1 && data.elo.size() <= 16
+        && data.tier is string && data.tier.size() <= 24
+        && data.avatar is string && data.avatar.size() <= 24
+        && data.tagline is string && data.tagline.size() <= 140
+        && data.personality in ['aggressive', 'positional', 'chaotic', 'engine']
+        && data.trashTalk is list && data.trashTalk.size() >= 1 && data.trashTalk.size() <= 10
+        && data.trashTalk[0] is string && data.trashTalk[0].size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomLine(data, userId, lineId) {
+      return data.keys().hasAll([
+          'uid', 'id', 'name', 'eco', 'side', 'style', 'description',
+          'moves', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'id', 'name', 'eco', 'side', 'style', 'description',
+          'moves', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && isValidId(data.id) && data.id == lineId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.eco is string && data.eco.size() <= 12
+        && data.side in ['w', 'b']
+        && data.style in ['aggressive', 'solid']
+        && data.description is string && data.description.size() <= 240
+        && data.moves is list && data.moves.size() >= 1 && data.moves.size() <= 30
+        && data.moves[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'displayName', 'avatarEmblem',
+          'rapid', 'blitz', 'bullet', 'puzzle', 'wins', 'streakDays', 'achievementCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'avatarEmblem', 'equippedBadgeId',
+          'rapid', 'blitz', 'bullet', 'puzzle', 'wins', 'streakDays', 'achievementCount', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
+        && isValidUsername(data.username)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40
+        && data.avatarEmblem is string && data.avatarEmblem.size() >= 1 && data.avatarEmblem.size() <= 32
+        && (!('equippedBadgeId' in data) || data.equippedBadgeId == null || (data.equippedBadgeId is string && data.equippedBadgeId.size() <= 64))
+        && data.rapid is int && data.rapid >= 100 && data.rapid <= 4000
+        && data.blitz is int && data.blitz >= 100 && data.blitz <= 4000
+        && data.bullet is int && data.bullet >= 100 && data.bullet <= 4000
+        && data.puzzle is int && data.puzzle >= 100 && data.puzzle <= 4500
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 100000
+        && data.achievementCount is int && data.achievementCount >= 0 && data.achievementCount <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // Health connection check document (no PII)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Public zero-PII competitive leaderboard standings
+    match /leaderboards/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Player account profile (no PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId)/private/info);
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarEmblem', 'experienceTier', 'guildMotto', 'equippedBadgeId', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['ratings', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['completedLessons', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['masteryMap', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'ratings', 'completedLessons', 'masteryMap', 'unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'updatedAt'])
+        );
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      }
+
+      // Personal archived games
+      match /games/{gameId} {
+        allow get: if isValidId(userId) && isValidId(gameId) && isOwner(userId) && hasValidParentUser(userId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid && hasValidParentUser(userId);
+
+        allow create: if isValidId(userId)
+          && isValidId(gameId)
+          && isOwner(userId)
+          && isValidArchivedGame(incoming(), userId, gameId)
+          && incoming().createdAt == request.time
+          && hasValidParentUser(userId);
+
+        allow delete: if isValidId(userId) && isValidId(gameId) && isOwner(userId) && hasValidParentUser(userId);
+      }
+
+      // Personal custom bots
+      match /customBots/{botId} {
+        allow get: if isValidId(userId) && isValidId(botId) && isOwner(userId) && hasValidParentUser(userId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid && hasValidParentUser(userId);
+
+        allow create: if isValidId(userId)
+          && isValidId(botId)
+          && isOwner(userId)
+          && isValidCustomBot(incoming(), userId, botId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow delete: if isValidId(userId) && isValidId(botId) && isOwner(userId) && hasValidParentUser(userId);
+      }
+
+      // Personal custom opening/gambit lines
+      match /customLines/{lineId} {
+        allow get: if isValidId(userId) && isValidId(lineId) && isOwner(userId) && hasValidParentUser(userId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid && hasValidParentUser(userId);
+
+        allow create: if isValidId(userId)
+          && isValidId(lineId)
+          && isOwner(userId)
+          && isValidCustomLine(incoming(), userId, lineId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow delete: if isValidId(userId) && isValidId(lineId) && isOwner(userId) && hasValidParentUser(userId);
+      }
+    }
+  }
+}

@@ -1,0 +1,691 @@
+import {useEffect, useMemo, useState} from 'react';
+import {Chess, type PieceSymbol, type Square} from 'chess.js';
+import {
+  Award,
+  BookOpen,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Cpu,
+  RotateCcw,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import {
+  classifyGameMoves,
+  formatEvalDisplay,
+  getMultiPvAnalysis,
+  type EnginePvLine,
+} from '../../engine/chessEngine';
+import type {
+  AnalyzedMove,
+  BoardArrow,
+  ChessSettings,
+  MoveClassification,
+} from '../../types/chess';
+import {playChessSound} from '../../utils/sound';
+import {ChessEditStudio} from '../ChessEditStudio';
+import {InteractiveChessboard, type BoardSquareBadge} from '../InteractiveChessboard';
+
+const SAMPLE_OPERA_PGN =
+  '1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#';
+
+const CLASS_ORDER: MoveClassification[] = [
+  'brilliant',
+  'great',
+  'best',
+  'book',
+  'inaccuracy',
+  'mistake',
+  'blunder',
+];
+
+const CLASS_META: Record<
+  MoveClassification,
+  {badge: string; label: string; colorClass: string; bgHex: string}
+> = {
+  brilliant: {badge: '!!', label: 'Brilliant', colorClass: 'text-[#1BACA6]', bgHex: '#1BACA6'},
+  great: {badge: '!', label: 'Great', colorClass: 'text-[#5C8BB0]', bgHex: '#5C8BB0'},
+  best: {badge: '★', label: 'Best', colorClass: 'text-[#96BC4B]', bgHex: '#96BC4B'},
+  book: {badge: 'Book', label: 'Book', colorClass: 'text-[#A88865]', bgHex: '#A88865'},
+  inaccuracy: {badge: '?!', label: 'Inaccuracy', colorClass: 'text-[#F0C15C]', bgHex: '#F0C15C'},
+  mistake: {badge: '?', label: 'Mistake', colorClass: 'text-[#E58F2A]', bgHex: '#E58F2A'},
+  blunder: {badge: '??', label: 'Blunder', colorClass: 'text-[#CA3431]', bgHex: '#CA3431'},
+};
+
+function AccuracyRing({label, accuracy, isWhite}: {label: string; accuracy: number; isWhite: boolean}) {
+  const clamped = Math.max(0, Math.min(100, accuracy));
+  const r = 22;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - clamped / 100);
+  return (
+    <div className="p-3 rounded-xl bg-[#0D1117] border border-[#242B35] flex items-center gap-3">
+      <div className="relative w-14 h-14 shrink-0">
+        <svg viewBox="0 0 56 56" className="w-full h-full -rotate-90">
+          <circle cx="28" cy="28" r={r} fill="none" stroke="#222732" strokeWidth="5" />
+          <circle
+            cx="28"
+            cy="28"
+            r={r}
+            fill="none"
+            stroke={isWhite ? '#F3EFE3' : '#D4A135'}
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-bold tabular-nums text-[#F0F3F6]">
+          {clamped}%
+        </span>
+      </div>
+      <div className="min-w-0">
+        <div className="text-xs font-bold text-[#F0F3F6]">{label}</div>
+        <div className="text-[11px] font-mono text-[#8B949E] tabular-nums">
+          Est. {Math.max(400, Math.min(2900, Math.round(650 + clamped * 19.5)))} Elo
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface AnalysisModuleProps {
+  settings: ChessSettings;
+  initialPgn?: string | null;
+  onExploreReview?: () => void;
+}
+
+export function AnalysisModule({settings, initialPgn, onExploreReview}: AnalysisModuleProps) {
+  const [viewMode, setViewMode] = useState<'review' | 'studio'>('review');
+  const [pgnInput, setPgnInput] = useState(initialPgn || SAMPLE_OPERA_PGN);
+  const [fenInput, setFenInput] = useState('');
+  const [customStartFen, setCustomStartFen] = useState<string | undefined>(undefined);
+  const [loadError, setLoadError] = useState('');
+
+  const [analyzedMoves, setAnalyzedMoves] = useState<AnalyzedMove[]>([]);
+  const [whiteAcc, setWhiteAcc] = useState(100);
+  const [blackAcc, setBlackAcc] = useState(100);
+  const [plyCursor, setPlyCursor] = useState(0);
+
+  // Retry Mistake state
+  const [retryMode, setRetryMode] = useState(false);
+  const [retryTarget, setRetryTarget] = useState<AnalyzedMove | null>(null);
+  const [retryFeedback, setRetryFeedback] = useState('');
+
+  const runAnalysis = (pgnStr: string, startFen?: string) => {
+    setLoadError('');
+    setRetryMode(false);
+    setRetryTarget(null);
+    try {
+      const res = classifyGameMoves(pgnStr, startFen);
+      setCustomStartFen(res.startingFen ?? startFen);
+      setAnalyzedMoves(res.moves);
+      setWhiteAcc(res.whiteAccuracy);
+      setBlackAcc(res.blackAccuracy);
+      setPlyCursor(res.moves.length);
+    } catch {
+      setLoadError('Could not analyze this game position.');
+      setAnalyzedMoves([]);
+      setPlyCursor(0);
+    }
+  };
+
+  useEffect(() => {
+    if (initialPgn && initialPgn.trim()) {
+      setPgnInput(initialPgn);
+      runAnalysis(initialPgn);
+    } else {
+      runAnalysis(SAMPLE_OPERA_PGN);
+    }
+  }, [initialPgn]);
+
+  const currentFen = useMemo(() => {
+    if (plyCursor === 0) {
+      return customStartFen ?? new Chess().fen();
+    }
+    return analyzedMoves[plyCursor - 1]?.fenAfter ?? customStartFen ?? new Chess().fen();
+  }, [analyzedMoves, customStartFen, plyCursor]);
+
+  const currentLastMove = useMemo(() => {
+    if (plyCursor === 0) return null;
+    const m = analyzedMoves[plyCursor - 1];
+    return m ? {from: m.from, to: m.to} : null;
+  }, [analyzedMoves, plyCursor]);
+
+  const multiPvLines: EnginePvLine[] = useMemo(
+    () => getMultiPvAnalysis(currentFen, 3, 2),
+    [currentFen],
+  );
+
+  const bestArrow: BoardArrow[] = useMemo(() => {
+    const arrows: BoardArrow[] = [];
+    const top = multiPvLines[0];
+    if (
+      settings.showSuggestionArrows !== false &&
+      top &&
+      top.firstMoveUci.length >= 4
+    ) {
+      arrows.push({
+        from: top.firstMoveUci.slice(0, 2),
+        to: top.firstMoveUci.slice(2, 4),
+        color: 'green',
+      });
+    }
+
+    if (settings.showThreatArrows) {
+      try {
+        const parts = currentFen.split(' ');
+        if (parts.length >= 4) {
+          parts[1] = parts[1] === 'w' ? 'b' : 'w';
+          parts[3] = '-';
+          const threatFen = parts.join(' ');
+          const threatProbe = new Chess(threatFen, {skipValidation: true});
+          if (!threatProbe.isGameOver()) {
+            const oppLines = getMultiPvAnalysis(threatFen, 1, 1);
+            const oppTop = oppLines[0];
+            if (oppTop && oppTop.firstMoveUci.length >= 4) {
+              arrows.push({
+                from: oppTop.firstMoveUci.slice(0, 2),
+                to: oppTop.firstMoveUci.slice(2, 4),
+                color: 'red',
+              });
+            }
+          }
+        }
+      } catch {
+        // ignore illegal null-move probes when side in check
+      }
+    }
+
+    return arrows;
+  }, [currentFen, multiPvLines, settings.showSuggestionArrows, settings.showThreatArrows]);
+
+  const activeMove = plyCursor > 0 ? analyzedMoves[plyCursor - 1] : null;
+  const topEval = multiPvLines[0];
+
+  const moveBadges = useMemo(() => {
+    if (!activeMove || retryMode) return {};
+    const out: Record<string, BoardSquareBadge> = {
+      [activeMove.to]: activeMove.classification,
+    };
+    return out;
+  }, [activeMove, retryMode]);
+
+  const classCounts = useMemo(() => {
+    const w: Record<MoveClassification, number> = {
+      brilliant: 0,
+      great: 0,
+      best: 0,
+      book: 0,
+      inaccuracy: 0,
+      mistake: 0,
+      blunder: 0,
+    };
+    const b: Record<MoveClassification, number> = {...w};
+    for (const m of analyzedMoves) {
+      if (m.color === 'w') w[m.classification]++;
+      else b[m.classification]++;
+    }
+    return {w, b};
+  }, [analyzedMoves]);
+
+  const coachReviewText = useMemo(() => {
+    if (!activeMove) return 'Step forward or click any point on the evaluation graph to review each move.';
+    const meta = CLASS_META[activeMove.classification];
+    if (activeMove.classification === 'brilliant') {
+      return `${activeMove.san}!! is a Brilliant sacrifice — gaining or keeping clear initiative.`;
+    }
+    if (activeMove.classification === 'great') {
+      return `${activeMove.san}! is a Great forcing move creating immediate threats.`;
+    }
+    if (activeMove.classification === 'best') {
+      return `${activeMove.san} is the engine's top choice in this position.`;
+    }
+    if (activeMove.classification === 'book') {
+      return `${activeMove.san} follows standard opening theory.`;
+    }
+    return `${activeMove.san} (${meta.label}) drops ${(activeMove.cpLoss / 100).toFixed(2)} pawns. ${
+      activeMove.bestMoveSan !== activeMove.san
+        ? `${activeMove.bestMoveSan} kept tighter control.`
+        : ''
+    }`;
+  }, [activeMove]);
+
+  const handleLoadInput = () => {
+    const cleanFen = fenInput.trim();
+    const cleanPgn = pgnInput.trim();
+
+    if (cleanFen) {
+      try {
+        const test = new Chess(cleanFen, {skipValidation: true});
+        setCustomStartFen(test.fen());
+        runAnalysis('', test.fen());
+        onExploreReview?.();
+        return;
+      } catch {
+        setLoadError('Invalid FEN string.');
+        return;
+      }
+    }
+
+    if (cleanPgn) {
+      try {
+        const test = new Chess();
+        test.loadPgn(cleanPgn);
+        const headerFen = test.getHeaders?.()?.FEN;
+        setCustomStartFen(headerFen && headerFen.trim() ? headerFen.trim() : undefined);
+        runAnalysis(cleanPgn);
+        onExploreReview?.();
+        return;
+      } catch {
+        setLoadError('Could not parse PGN.');
+        return;
+      }
+    }
+  };
+
+  const firstMistake = useMemo(
+    () =>
+      analyzedMoves.find(
+        (m) =>
+          m.classification === 'blunder' ||
+          m.classification === 'mistake' ||
+          m.classification === 'inaccuracy',
+      ) ?? null,
+    [analyzedMoves],
+  );
+
+  const startRetryMistake = () => {
+    const target =
+      (plyCursor > 0 &&
+        analyzedMoves[plyCursor - 1] &&
+        ['blunder', 'mistake', 'inaccuracy'].includes(
+          analyzedMoves[plyCursor - 1].classification,
+        ) &&
+        analyzedMoves[plyCursor - 1]) ||
+      firstMistake;
+
+    if (!target) return;
+    setPlyCursor(target.ply - 1);
+    setRetryTarget(target);
+    setRetryMode(true);
+    setRetryFeedback(
+      `Move ${target.moveNumber}${target.color === 'w' ? '.' : '...'} ${target.san} was a ${target.classification}. Find a stronger move!`,
+    );
+  };
+
+  const handleBoardExploreMove = (moveInput: {
+    from: Square;
+    to: Square;
+    promotion?: PieceSymbol;
+  }) => {
+    try {
+      const c = new Chess(currentFen, {skipValidation: true});
+      const m = c.move(moveInput);
+      if (!m) return false;
+      playChessSound(m.captured ? 'capture' : 'move', settings);
+
+      if (retryMode && retryTarget) {
+        if (m.san === retryTarget.bestMoveSan) {
+          setRetryFeedback(`Excellent! ${m.san} is the top engine move.`);
+          playChessSound('correct', settings);
+        } else {
+          setRetryFeedback(`You tried ${m.san}. The engine prefers ${retryTarget.bestMoveSan}.`);
+        }
+        return true;
+      }
+
+      setCustomStartFen(c.fen());
+      setAnalyzedMoves([]);
+      setPlyCursor(0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Interactive SVG Eval Graph points
+  const evalGraphData = useMemo(() => {
+    if (analyzedMoves.length === 0) return null;
+    const width = 420;
+    const height = 74;
+    const points = analyzedMoves.map((m, idx) => {
+      const x = analyzedMoves.length === 1 ? width / 2 : (idx / (analyzedMoves.length - 1)) * width;
+      const clamped = Math.max(-900, Math.min(900, m.evalAfterCp));
+      const pct = 0.5 - (clamped / 1800); // 0 = white crushing (+9), 1 = black crushing (-9)
+      const y = Math.max(4, Math.min(height - 4, pct * height));
+      return {x, y, ply: m.ply, classification: m.classification};
+    });
+    const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaPath = `${linePath} L${width},${height / 2} L0,${height / 2} Z`;
+    return {width, height, points, linePath, areaPath};
+  }, [analyzedMoves]);
+
+  return (
+    <div className="space-y-4">
+      {/* Top Mode Bar: Game Review vs TikTok Chess Edit Studio */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#12141A] border border-[#252A34] rounded-xl px-4 py-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('review')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+              viewMode === 'review'
+                ? 'bg-[#D4A135] text-[#111318]'
+                : 'bg-[#191D26] text-[#9BA3B0] hover:text-[#F5F7FA]'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5" />
+            Game Review
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('studio')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+              viewMode === 'studio'
+                ? 'bg-[#D4A135] text-[#111318]'
+                : 'bg-[#191D26] text-[#9BA3B0] hover:text-[#F5F7FA]'
+            }`}
+          >
+            <Clapperboard className="w-3.5 h-3.5" />
+            Chess Edit Studio
+          </button>
+        </div>
+        <span className="text-xs text-[#8B949E]">
+          {analyzedMoves.length} plies analyzed · Click any move or eval graph point
+        </span>
+      </div>
+
+      {viewMode === 'studio' ? (
+        <ChessEditStudio settings={settings} customPgn={pgnInput} customTitle="Reviewed Game Edit" />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Analysis Board + Forced Live Eval Bar */}
+          <div className="lg:col-span-7 flex flex-col items-center gap-3">
+            <InteractiveChessboard
+              fen={currentFen}
+              settings={{...settings, liveEvalBar: true}}
+              lastMove={currentLastMove}
+              extraArrows={retryMode ? [] : bestArrow}
+              moveBadges={moveBadges}
+              evalCp={activeMove?.evalAfterCp ?? topEval?.evalCp ?? 0}
+              mateIn={topEval?.mateIn}
+              onMove={handleBoardExploreMove}
+            />
+
+            {/* Navigation Controls */}
+            <div className="w-full max-w-[540px] flex items-center justify-between gap-2 bg-[#161B22] border border-[#2A323D] rounded-lg p-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(false);
+                    setPlyCursor(0);
+                  }}
+                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
+                  aria-label="First move"
+                >
+                  <ChevronFirst className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(false);
+                    setPlyCursor((p) => Math.max(0, p - 1));
+                  }}
+                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Previous move"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(false);
+                    setPlyCursor((p) => Math.min(analyzedMoves.length, p + 1));
+                  }}
+                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Next move"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(false);
+                    setPlyCursor(analyzedMoves.length);
+                  }}
+                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Last move"
+                >
+                  <ChevronLast className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {firstMistake && (
+                  <button
+                    type="button"
+                    onClick={startRetryMistake}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#F59E0B] hover:bg-[#D97706] text-[#1F1202] text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Retry Mistake
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Chess.com Game Review Summary, Eval Graph & Lines */}
+          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#242B35] pb-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
+                  Game Review
+                </h2>
+                <p className="text-xs text-[#8B949E]">
+                  Accuracy, move classifications, and clickable advantage graph
+                </p>
+              </div>
+              <Cpu className="w-5 h-5 text-[#D4A135]" />
+            </div>
+
+            {/* Dual Accuracy Rings */}
+            <div className="grid grid-cols-2 gap-3">
+              <AccuracyRing label="White" accuracy={whiteAcc} isWhite />
+              <AccuracyRing label="Black" accuracy={blackAcc} isWhite={false} />
+            </div>
+
+            {/* Clickable Evaluation Advantage Graph */}
+            {evalGraphData && (
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2.5 space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#8B949E]">
+                  <span>Evaluation Graph</span>
+                  <span className="font-mono tabular-nums text-[#F0C95E]">
+                    {plyCursor > 0 ? `Ply ${plyCursor}` : 'Start'}
+                  </span>
+                </div>
+                <svg
+                  viewBox={`0 0 ${evalGraphData.width} ${evalGraphData.height}`}
+                  className="w-full h-[74px] rounded bg-[#181C24] overflow-hidden cursor-pointer"
+                >
+                  <line
+                    x1="0"
+                    y1={evalGraphData.height / 2}
+                    x2={evalGraphData.width}
+                    y2={evalGraphData.height / 2}
+                    stroke="#333B48"
+                    strokeDasharray="3 3"
+                  />
+                  <path d={evalGraphData.areaPath} fill="rgba(243, 239, 227, 0.22)" />
+                  <path d={evalGraphData.linePath} fill="none" stroke="#F0C95E" strokeWidth="2" />
+                  {evalGraphData.points.map((pt) => {
+                    const selected = pt.ply === plyCursor;
+                    const highlightDot =
+                      selected ||
+                      pt.classification === 'brilliant' ||
+                      pt.classification === 'blunder';
+                    return (
+                      <g
+                        key={pt.ply}
+                        onClick={() => {
+                          setRetryMode(false);
+                          setPlyCursor(pt.ply);
+                        }}
+                      >
+                        <circle cx={pt.x} cy={pt.y} r="7" fill="transparent" />
+                        {highlightDot && (
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={selected ? 4.5 : 3}
+                            fill={selected ? '#FFFFFF' : CLASS_META[pt.classification].bgHex}
+                            stroke="#0D1117"
+                            strokeWidth="1.2"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+
+            {/* Move Classification Summary Table */}
+            <div className="rounded-lg bg-[#0D1117] border border-[#242B35] divide-y divide-[#1D222B] text-xs">
+              {CLASS_ORDER.map((cls) => {
+                const meta = CLASS_META[cls];
+                return (
+                  <div key={cls} className="grid grid-cols-3 items-center px-3 py-1.5">
+                    <span className="font-mono font-bold tabular-nums text-[#F0F3F6]">
+                      {classCounts.w[cls]}
+                    </span>
+                    <span className={`text-center font-semibold ${meta.colorClass}`}>
+                      {meta.badge} {meta.label}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-right text-[#F0F3F6]">
+                      {classCounts.b[cls]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Retry Mistake or Active Move Coach Callout */}
+            {retryMode && retryFeedback ? (
+              <div className="p-3 rounded-lg bg-[#261E11] border border-[#F59E0B]/40 text-xs text-[#FDE68A]">
+                {retryFeedback}
+              </div>
+            ) : (
+              <div className="p-3 rounded-lg bg-[#0D1117] border border-[#242B35] space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#F0C95E] flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    Coach Review
+                  </span>
+                  {activeMove && (
+                    <span className={`font-bold ${CLASS_META[activeMove.classification].colorClass}`}>
+                      {CLASS_META[activeMove.classification].badge} {CLASS_META[activeMove.classification].label}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[#C9D1D9] leading-relaxed">{coachReviewText}</p>
+              </div>
+            )}
+
+            {/* Multi-line Engine Output */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-[#9BA6B2] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#D4A135]" />
+                Top Engine Lines
+              </div>
+              <div className="divide-y divide-[#242B35] rounded-lg border border-[#242B35] bg-[#0D1117]">
+                {multiPvLines.map((line) => (
+                  <div
+                    key={line.rank}
+                    className="flex items-center gap-3 px-3 py-2 text-xs font-mono"
+                  >
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-bold tabular-nums shrink-0 ${
+                        line.evalCp >= 0
+                          ? 'bg-[#EEF2F6] text-[#0D1117]'
+                          : 'bg-[#21262D] text-[#EEF2F6]'
+                      }`}
+                    >
+                      {formatEvalDisplay(line.evalCp, line.mateIn)}
+                    </span>
+                    <span className="text-[#C9D1D9] truncate">{line.pvSan.join(' ')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Annotated Move List */}
+            <div className="h-32 overflow-y-auto rounded-lg bg-[#0D1117] border border-[#242B35] p-2.5 font-mono text-xs">
+              <div className="flex flex-wrap gap-1">
+                {analyzedMoves.map((m) => {
+                  const selected = plyCursor === m.ply;
+                  const meta = CLASS_META[m.classification];
+                  return (
+                    <button
+                      key={m.ply}
+                      type="button"
+                      onClick={() => {
+                        setRetryMode(false);
+                        setPlyCursor(m.ply);
+                      }}
+                      className={`px-2 py-1 rounded transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#D4A135] text-[#111318] font-bold'
+                          : 'hover:bg-[#21262D] text-[#C9D1D9]'
+                      }`}
+                    >
+                      {m.color === 'w' ? `${m.moveNumber}. ` : ''}
+                      {m.san}
+                      {m.classification !== 'best' && m.classification !== 'book' && (
+                        <span className={`ml-1 font-bold ${selected ? 'text-[#111318]' : meta.colorClass}`}>
+                          {meta.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Load FEN / PGN */}
+            <div className="space-y-2 pt-2 border-t border-[#242B35]">
+              <div className="text-xs font-semibold text-[#9BA6B2]">Load Custom FEN or PGN</div>
+              <input
+                type="text"
+                value={fenInput}
+                onChange={(e) => setFenInput(e.target.value)}
+                placeholder="Optional FEN (leave blank to parse PGN below)"
+                className="w-full px-3 py-1.5 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs font-mono"
+              />
+              <textarea
+                rows={2}
+                value={pgnInput}
+                onChange={(e) => setPgnInput(e.target.value)}
+                placeholder="Paste PGN moves..."
+                className="w-full px-3 py-1.5 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs font-mono"
+              />
+              {loadError && <div className="text-xs text-[#F87171]">{loadError}</div>}
+              <button
+                type="button"
+                onClick={handleLoadInput}
+                className="w-full py-2 px-3 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Analyze FEN / PGN
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

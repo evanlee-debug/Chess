@@ -1,0 +1,305 @@
+import {useMemo} from 'react';
+import {
+  Bell,
+  BellOff,
+  BookOpen,
+  Crown,
+  Flame,
+  Globe2,
+  LayoutGrid,
+  Puzzle,
+  Sparkles,
+  Stamp,
+  X,
+} from 'lucide-react';
+import {ACHIEVEMENTS} from '../data/achievements';
+import {buildCountryPassports} from '../data/countryPassports';
+import {PUZZLE_BANK} from '../data/puzzles';
+import {RELIGION_DAILY_READINGS} from '../data/readingLibrary';
+import type {ChessSettings, NavModule, PlayerRatings} from '../types/chess';
+import {getNotificationPermission, type PushPermissionState} from '../utils/notifications';
+import {getReligionBrand} from '../utils/religionBrand';
+
+interface WidgetsPanelProps {
+  open: boolean;
+  onClose: () => void;
+  settings: ChessSettings;
+  ratings: PlayerRatings;
+  stampedCountries: string[];
+  unlockedAchievements: string[];
+  pushEnabled: boolean;
+  onTogglePushEnabled: () => void;
+  onRequestPush: () => Promise<PushPermissionState>;
+  onSendTestNotification: () => void;
+  onNavigate: (tab: NavModule) => void;
+  onChallengeCountryBot: (botId: string) => void;
+}
+
+export function WidgetsPanel({
+  open,
+  onClose,
+  settings,
+  ratings,
+  stampedCountries,
+  unlockedAchievements,
+  pushEnabled,
+  onTogglePushEnabled,
+  onRequestPush,
+  onSendTestNotification,
+  onNavigate,
+  onChallengeCountryBot,
+}: WidgetsPanelProps) {
+  const activeReligion = settings.religion ?? 'secular';
+  const brand = getReligionBrand(activeReligion);
+
+  const featuredPuzzle = useMemo(() => {
+    const idx = Math.floor(Math.random() * PUZZLE_BANK.length);
+    return PUZZLE_BANK[idx] ?? PUZZLE_BANK[0];
+  }, [open]);
+
+  const dailyList = RELIGION_DAILY_READINGS[activeReligion] ?? RELIGION_DAILY_READINGS.secular;
+  const dailyRead = dailyList[0];
+
+  const countryPassports = useMemo(
+    () => buildCountryPassports(activeReligion),
+    [activeReligion],
+  );
+  const stampedSet = useMemo(
+    () => new Set(stampedCountries.map((c) => c.toUpperCase())),
+    [stampedCountries],
+  );
+  const nextCountry =
+    countryPassports.find((c) => !stampedSet.has(c.code)) ?? countryPassports[0];
+
+  if (!open) return null;
+
+  const permState = getNotificationPermission();
+  const totalGames = ratings.wins + ratings.draws + ratings.losses;
+  const winRate = totalGames > 0 ? Math.round((ratings.wins / totalGames) * 100) : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div
+        className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        aria-label="ChessEon interactive widgets"
+        className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] h-full flex flex-col text-[#EEF2F6]"
+      >
+        <div className="px-5 py-4 border-b border-[#242B35] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <LayoutGrid className="w-5 h-5 text-[#FACC15]" />
+            <div>
+              <h2 className="font-display text-base font-extrabold text-[#F0F3F6]">
+                {brand.appName} Widgets
+              </h2>
+              <p className="text-[11px] text-[#8B949E]">
+                Quick daily jumps, passports & push notifications
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close widgets"
+            className="w-8 h-8 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* Widget 1: Quick Stats & Streak */}
+          <div className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                <Crown className="w-4 h-4 text-[#FACC15]" />
+                Arena Snapshot
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#FACC15] tabular-nums">
+                <Flame className="w-3.5 h-3.5" />
+                {ratings.streakDays}-Day Streak
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2 text-center font-mono">
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
+                <div className="text-[10px] text-[#8B949E]">Blitz</div>
+                <div className="text-sm font-bold text-[#22C55E] tabular-nums">{ratings.blitz}</div>
+              </div>
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
+                <div className="text-[10px] text-[#8B949E]">Rapid</div>
+                <div className="text-sm font-bold text-[#F0F3F6] tabular-nums">{ratings.rapid}</div>
+              </div>
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
+                <div className="text-[10px] text-[#8B949E]">Win %</div>
+                <div className="text-sm font-bold text-[#60A5FA] tabular-nums">{winRate}%</div>
+              </div>
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
+                <div className="text-[10px] text-[#8B949E]">Badges</div>
+                <div className="text-sm font-bold text-[#FACC15] tabular-nums">
+                  {unlockedAchievements.length}/{ACHIEVEMENTS.length}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Widget 2: Daily Random Puzzle */}
+          {featuredPuzzle && (
+            <div className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                  <Puzzle className="w-4 h-4 text-[#FB923C]" />
+                  Daily Random Puzzle
+                </span>
+                <span className="text-[11px] font-mono text-[#FB923C] tabular-nums">
+                  {featuredPuzzle.rating} Elo · {featuredPuzzle.theme}
+                </span>
+              </div>
+              <div className="text-xs font-semibold text-[#C9D1D9]">{featuredPuzzle.title}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('puzzles');
+                  onClose();
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold cursor-pointer"
+              >
+                Open Puzzles & Solve
+              </button>
+            </div>
+          )}
+
+          {/* Widget 3: Worldview Daily Reading / Free Books */}
+          {dailyRead && (
+            <div className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 text-[#FACC15]" />
+                  {activeReligion === 'christian'
+                    ? 'Daily Bible Reading'
+                    : activeReligion === 'islam'
+                      ? 'Daily Quran Reflection'
+                      : activeReligion === 'secular'
+                        ? 'Daily Book & Focus'
+                        : 'Daily Wisdom Study'}
+                </span>
+                <span className="text-[10px] font-mono text-[#8B949E]">{dailyRead.reference}</span>
+              </div>
+              <p className="text-xs text-[#C9D1D9] line-clamp-2 leading-relaxed">
+                {dailyRead.text}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('reading');
+                  onClose();
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-[#D4A135] hover:bg-[#E5B84B] text-[#11151C] text-xs font-extrabold cursor-pointer"
+              >
+                Open Reading & Free Books
+              </button>
+            </div>
+          )}
+
+          {/* Widget 4: World Country Passports */}
+          {nextCountry && (
+            <div className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                  <Globe2 className="w-4 h-4 text-[#38BDF8]" />
+                  World Country Passports
+                </span>
+                <span className="text-xs font-mono font-bold text-[#FACC15] tabular-nums">
+                  {stampedSet.size}/{countryPassports.length} Stamped
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-2xl leading-none" aria-hidden="true">
+                    {nextCountry.flag}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#F0F3F6] truncate">
+                      {stampedSet.has(nextCountry.code) ? 'Featured Nation:' : 'Next Passport Stamp:'}{' '}
+                      {nextCountry.name}
+                    </div>
+                    <div className="text-[11px] text-[#8B949E] truncate">
+                      Play {nextCountry.featuredBot.name} ({nextCountry.featuredBot.elo === 'Infinity' ? '∞' : nextCountry.featuredBot.elo})
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChallengeCountryBot(nextCountry.featuredBot.id);
+                    onClose();
+                  }}
+                  className="px-2.5 py-1.5 rounded-md bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  Challenge
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('community');
+                  onClose();
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Stamp className="w-3.5 h-3.5 text-[#FACC15]" />
+                View All Country Passports
+              </button>
+            </div>
+          )}
+
+          {/* Widget 5: Post Notifications Control */}
+          <div className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                {pushEnabled ? (
+                  <Bell className="w-4 h-4 text-[#22C55E]" />
+                ) : (
+                  <BellOff className="w-4 h-4 text-[#8B949E]" />
+                )}
+                Post & Push Notifications
+              </span>
+              <span className="text-[10px] font-mono uppercase text-[#8B949E]">
+                {permState === 'granted' ? 'Browser Granted' : permState}
+              </span>
+            </div>
+            <p className="text-xs text-[#8B949E] leading-relaxed">
+              Receive post notifications for daily puzzles, achievements, reading reminders, and Country Passport stamps.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void onRequestPush()}
+                className="flex-1 py-2 px-3 rounded-lg bg-[#1D2E25] hover:bg-[#23392D] border border-[#22C55E]/60 text-[#86EFAC] text-xs font-bold cursor-pointer"
+              >
+                {permState === 'granted' ? 'Notifications Ready' : 'Enable Browser Alerts'}
+              </button>
+              <button
+                type="button"
+                onClick={onTogglePushEnabled}
+                className="px-3 py-2 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs font-semibold text-[#C9D1D9] cursor-pointer"
+              >
+                {pushEnabled ? 'Pause' : 'Resume'}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onSendTestNotification}
+              className="w-full py-2 px-3 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
+              Send Test Notification (Top Bar + Push)
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
