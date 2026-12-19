@@ -19,6 +19,12 @@ import {PUZZLE_BANK} from '../../catalog/puzzles';
 import type {BoardArrow, ChessPuzzle, ChessSettings, PuzzleTheme} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
+import {
+  loadTrainingStats,
+  recordDailyPuzzleDone,
+  recordPuzzleStreak,
+  todayIso,
+} from '../../utils/spacedRepetition';
 
 const SOLVED_PUZZLES_KEY = 'chesseon_solved_puzzles_v1';
 
@@ -42,12 +48,39 @@ const THEMES: Array<'All' | PuzzleTheme> = [
   'Mate in 1',
   'Mate in 2',
   'Mate in 3',
+  'Mating patterns',
   'Fork',
   'Pin',
   'Skewer',
   'Discovered Attack',
+  'Deflection',
+  'Attraction',
+  'Quiet moves',
   'Sacrifice',
+  'Attack the king',
+  'Opening tactics',
+  'Middlegame tactics',
+  'Pawn endgames',
+  'Rook endgames',
+  'Queen endgames',
+  'Bishop endgames',
+  'Knight endgames',
+  'Pawn promotion',
 ];
+
+function getDailySixPuzzles(): ChessPuzzle[] {
+  const key = todayIso();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 1000003;
+  const sorted = [...PUZZLE_BANK].sort((a, b) => a.rating - b.rating);
+  const picks: ChessPuzzle[] = [];
+  for (let slot = 0; slot < 6; slot++) {
+    const start = Math.floor((slot * sorted.length) / 6);
+    const span = Math.max(1, Math.floor(sorted.length / 6));
+    picks.push(sorted[start + ((hash + slot * 7) % span)]);
+  }
+  return picks;
+}
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 
@@ -85,8 +118,18 @@ export function PuzzlesModule({
   onDailySolved,
   onVisionBest,
 }: PuzzlesModuleProps) {
-  const [mode, setMode] = useState<'rated' | 'journey' | 'daily' | 'rush' | 'vision'>('rated');
+  const [mode, setMode] = useState<'rated' | 'journey' | 'daily' | 'rush' | 'streak' | 'vision'>('rated');
   const [themeFilter, setThemeFilter] = useState<'All' | PuzzleTheme>('All');
+  const dailySix = useMemo(() => getDailySixPuzzles(), []);
+  const [dailySlot, setDailySlot] = useState(0);
+  const [dailyDoneIds, setDailyDoneIds] = useState<string[]>(() => {
+    const st = loadTrainingStats();
+    return st.dailyCompleted[todayIso()] || [];
+  });
+  const [streakCount, setStreakCount] = useState(0);
+  const [streakEnded, setStreakEnded] = useState(false);
+  const [streakBest, setStreakBest] = useState(() => loadTrainingStats().bestPuzzleStreak);
+  const streakPool = useMemo(() => [...PUZZLE_BANK].sort((a, b) => a.rating - b.rating), []);
   const [solvedPuzzleIds, setSolvedPuzzleIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(SOLVED_PUZZLES_KEY);
@@ -135,8 +178,10 @@ export function PuzzlesModule({
 
   const activePuzzle: ChessPuzzle =
     mode === 'daily'
-      ? PUZZLE_BANK[dailyPuzzleIdx]
-      : filteredPuzzles[puzzleIdx % filteredPuzzles.length] ?? PUZZLE_BANK[0];
+      ? dailySix[dailySlot % dailySix.length]
+      : mode === 'streak'
+        ? streakPool[Math.min(streakCount, streakPool.length - 1)]
+        : filteredPuzzles[puzzleIdx % filteredPuzzles.length] ?? PUZZLE_BANK[0];
 
   // Active Puzzle State
   const chessRef = useRef(new Chess(activePuzzle.fen));
@@ -316,6 +361,13 @@ export function PuzzlesModule({
         } else {
           setPuzzleIdx((i) => (i + 1) % PUZZLE_BANK.length);
         }
+      } else if (mode === 'streak') {
+        setStreakEnded(true);
+        const st = recordPuzzleStreak(streakCount);
+        setStreakBest(st.bestPuzzleStreak);
+        setStatus('failed');
+        setStatusMsg(`Streak ended at ${streakCount}! One miss ends Puzzle Streak — hit Retry Streak to beat ${st.bestPuzzleStreak}.`);
+        playChessSound('gameEnd', settings);
       } else {
         setStatus('failed');
         setStatusMsg(`Incorrect (${attempted.san}). Try again or view the solution.`);
@@ -340,11 +392,20 @@ export function PuzzlesModule({
         window.setTimeout(() => {
           setPuzzleIdx((i) => (i + 1) % PUZZLE_BANK.length);
         }, 280);
+      } else if (mode === 'streak') {
+        const nextStreak = streakCount + 1;
+        setStreakCount(nextStreak);
+        const st = recordPuzzleStreak(nextStreak);
+        setStreakBest(st.bestPuzzleStreak);
+        setStatus('solved');
+        setStatusMsg(`Streak ${nextStreak}! ${activePuzzle.explanation}`);
       } else {
         setStatus('solved');
         setStatusMsg(activePuzzle.explanation);
         onUpdatePuzzleRating(mode === 'daily' ? 18 : 14);
         if (mode === 'daily') {
+          const st = recordDailyPuzzleDone(activePuzzle.id);
+          setDailyDoneIds(st.dailyCompleted[todayIso()] || []);
           onDailySolved?.();
         }
       }
@@ -463,8 +524,8 @@ export function PuzzlesModule({
 
       {/* Right: Mode Controls & Status */}
       <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
-        {/* 5-Mode Switcher */}
-        <div className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-[#0D1117] border border-[#242B35]">
+        {/* 6-Mode Switcher */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-lg bg-[#0D1117] border border-[#242B35]">
           <button
             type="button"
             onClick={() => {
@@ -492,7 +553,7 @@ export function PuzzlesModule({
             }`}
           >
             <Compass className="w-3.5 h-3.5" />
-            Journey
+            Trail
           </button>
           <button
             type="button"
@@ -507,7 +568,7 @@ export function PuzzlesModule({
             }`}
           >
             <CalendarCheck2 className="w-3.5 h-3.5" />
-            Daily
+            Daily 6
           </button>
           <button
             type="button"
@@ -517,7 +578,23 @@ export function PuzzlesModule({
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
-            Rush
+            Storm
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('streak');
+              setStreakCount(0);
+              setStreakEnded(false);
+              setRushActive(false);
+              setVisionActive(false);
+            }}
+            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              mode === 'streak' ? 'bg-[#22C55E] text-[#052E16]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            Streak
           </button>
           <button
             type="button"
@@ -651,16 +728,73 @@ export function PuzzlesModule({
               })}
             </div>
           </div>
-        ) : mode === 'rated' || mode === 'daily' ? (
+        ) : mode === 'rated' || mode === 'daily' || mode === 'streak' ? (
           <>
             <div className="flex items-center justify-between p-3.5 rounded-lg bg-[#0D1117] border border-[#242B35]">
               <span className="text-xs text-[#8B949E]">
-                {mode === 'daily' ? "Today's Challenge" : 'Your Puzzle Rating'}
+                {mode === 'daily'
+                  ? `Daily 6 · ${dailyDoneIds.filter((id) => dailySix.some((p) => p.id === id)).length}/6 done`
+                  : mode === 'streak'
+                    ? `Puzzle Streak · Best ${streakBest}`
+                    : 'Your Puzzle Rating'}
               </span>
               <span className="font-mono text-lg font-bold tabular-nums text-[#F0C95E]">
-                {mode === 'daily' ? new Date().toISOString().slice(0, 10) : puzzleRating}
+                {mode === 'daily'
+                  ? `Puzzle ${dailySlot + 1} / 6`
+                  : mode === 'streak'
+                    ? `${streakCount} in a row`
+                    : puzzleRating}
               </span>
             </div>
+
+            {mode === 'daily' && (
+              <div className="grid grid-cols-6 gap-1.5">
+                {dailySix.map((pz, i) => {
+                  const done = dailyDoneIds.includes(pz.id);
+                  return (
+                    <button
+                      key={pz.id}
+                      type="button"
+                      onClick={() => setDailySlot(i)}
+                      className={`h-8 rounded-lg border text-xs font-bold font-mono cursor-pointer transition ${
+                        i === dailySlot
+                          ? 'border-[#D4A135] bg-[#D4A135]/20 text-[#F0C95E]'
+                          : done
+                            ? 'border-[#22C55E]/60 bg-[#22C55E]/20 text-[#86EFAC]'
+                            : 'border-[#242B35] bg-[#0D1117] text-[#8B949E]'
+                      }`}
+                    >
+                      {done ? '✓' : i + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {mode === 'rated' && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThemeFilter('All');
+                    setPuzzleIdx(Math.floor(Math.random() * PUZZLE_BANK.length));
+                  }}
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] hover:border-[#D4A135]/50 text-xs font-semibold text-[#E5E7EB] cursor-pointer"
+                >
+                  Healthy Mix
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('daily');
+                    setDailySlot(0);
+                  }}
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#D4A135]/15 border border-[#D4A135]/40 text-xs font-semibold text-[#F0C95E] cursor-pointer"
+                >
+                  Puzzle of the Day
+                </button>
+              </div>
+            )}
 
             {mode === 'rated' && (
               <div className="space-y-1.5">
@@ -740,7 +874,13 @@ export function PuzzlesModule({
                 type="button"
                 onClick={() => {
                   if (mode === 'daily') {
-                    drawRandomDailyPuzzle();
+                    setDailySlot((s) => (s + 1) % dailySix.length);
+                  } else if (mode === 'streak') {
+                    if (streakEnded) {
+                      setStreakCount(0);
+                      setStreakEnded(false);
+                    }
+                    loadPuzzle(activePuzzle);
                   } else {
                     setPuzzleIdx((i) => (i + 1) % filteredPuzzles.length);
                   }
@@ -750,8 +890,10 @@ export function PuzzlesModule({
                 {mode === 'daily' ? (
                   <>
                     <Shuffle className="w-3.5 h-3.5" />
-                    Draw Random Daily Puzzle
+                    Next Daily ({dailySlot + 1}/6)
                   </>
+                ) : mode === 'streak' ? (
+                  streakEnded ? 'Retry Streak' : 'Next Streak Puzzle'
                 ) : (
                   'Next Puzzle'
                 )}

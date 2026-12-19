@@ -16,8 +16,58 @@ import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import type {BoardArrow, ChessSettings, GambitLine, GambitMoveStep} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
+import {
+  formatDueLabel,
+  isCardDue,
+  loadSrsMap,
+  recordSrsReview,
+  type SrsCardState,
+} from '../../utils/spacedRepetition';
 
-type GambitFilter = 'all' | 'niche' | 'white' | 'black' | 'aggressive' | 'solid' | 'custom';
+type GambitFilter = 'all' | 'due' | 'niche' | 'white' | 'black' | 'aggressive' | 'solid' | 'custom';
+
+const MINI_GLYPHS: Record<string, string> = {
+  wp: '♙', wn: '♘', wb: '♗', wr: '♖', wq: '♕', wk: '♔',
+  bp: '♟', bn: '♞', bb: '♝', br: '♜', bq: '♛', bk: '♚',
+};
+
+function MiniOpeningBoard({moves}: {moves: GambitMoveStep[]}) {
+  const board = useMemo(() => {
+    const g = new Chess();
+    for (const step of moves.slice(0, 8)) {
+      try {
+        g.move(step.san);
+      } catch {
+        break;
+      }
+    }
+    return g.board();
+  }, [moves]);
+
+  return (
+    <div className="grid grid-cols-8 w-14 h-14 rounded-md overflow-hidden border border-[#2A323D] shrink-0">
+      {board.map((row, r) =>
+        row.map((sq, c) => {
+          const light = (r + c) % 2 === 0;
+          return (
+            <div
+              key={`${r}-${c}`}
+              className={`flex items-center justify-center text-[7px] leading-none select-none ${
+                light ? 'bg-[#EBECD0]' : 'bg-[#739552]'
+              }`}
+            >
+              {sq ? (
+                <span className={sq.color === 'w' ? 'text-white drop-shadow-[0_0.5px_0.5px_rgba(0,0,0,0.9)]' : 'text-[#111827]'}>
+                  {MINI_GLYPHS[`${sq.color}${sq.type}`]}
+                </span>
+              ) : null}
+            </div>
+          );
+        }),
+      )}
+    </div>
+  );
+}
 
 interface PopularCourseCard {
   id: string;
@@ -32,14 +82,14 @@ const POPULAR_COURSES: PopularCourseCard[] = [
     id: 'course-e4',
     label: '1.e4 Part 1',
     subtitle: 'Italian · Giuoco Piano',
-    lineId: 'italian-giuoco',
+    lineId: 'italian-game',
     badgeType: 'e4',
   },
   {
     id: 'course-caro',
     label: 'Caro-Kann',
     subtitle: 'Solid 1...c6 Counter',
-    lineId: 'caro-kann-classical',
+    lineId: 'caro-kann-solid',
     badgeType: 'caro',
   },
   {
@@ -264,9 +314,20 @@ export function GambitsModule({
   const [builderStyle, setBuilderStyle] = useState<'aggressive' | 'solid'>('aggressive');
   const [builderComment, setBuilderComment] = useState('');
 
+  const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
+  const dueCount = useMemo(
+    () => allLines.filter((l) => isCardDue(srsMap[l.id])).length,
+    [allLines, srsMap],
+  );
+  const yourOpeningsCount = useMemo(
+    () => allLines.filter((l) => Boolean(srsMap[l.id]) || (masteryMap[l.id] ?? 0) > 0).length,
+    [allLines, srsMap, masteryMap],
+  );
+
   const filteredLines = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allLines.filter((line) => {
+      if (filter === 'due' && !isCardDue(srsMap[line.id])) return false;
       if (filter === 'niche' && !line.niche) return false;
       if (filter === 'white' && line.side !== 'w') return false;
       if (filter === 'black' && line.side !== 'b') return false;
@@ -283,7 +344,7 @@ export function GambitsModule({
       }
       return true;
     });
-  }, [allLines, filter, search]);
+  }, [allLines, filter, search, srsMap]);
 
   const startDrill = useCallback((line: GambitLine) => {
     const fresh = new Chess();
@@ -768,10 +829,10 @@ export function GambitsModule({
           <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
-                Gambit & Opening Library
+                Opening Repertoire ({allLines.length} · All Free)
               </h2>
               <p className="text-xs text-[#8B949E]">
-                {allLines.length} lines · spaced-repetition repertoire training
+                {yourOpeningsCount} started · {dueCount} due · Moves come back right before you’d forget them
               </p>
             </div>
 
@@ -791,9 +852,10 @@ export function GambitsModule({
               {(
                 [
                   {id: 'all', label: 'All'},
-                  {id: 'niche', label: 'Niche & Rare'},
-                  {id: 'white', label: 'White'},
-                  {id: 'black', label: 'Black'},
+                  {id: 'due', label: `Review Due${dueCount > 0 ? ` (${dueCount})` : ''}`},
+                  {id: 'white', label: 'For White'},
+                  {id: 'black', label: 'For Black'},
+                  {id: 'niche', label: 'Gambits & Traps'},
                   {id: 'aggressive', label: 'Aggressive'},
                   {id: 'solid', label: 'Solid'},
                   {id: 'custom', label: 'Custom'},
@@ -815,57 +877,59 @@ export function GambitsModule({
             </div>
 
             {/* Scrollable Gambit List */}
-            <div className="max-h-[460px] overflow-y-auto space-y-2 pr-1">
+            <div className="max-h-[520px] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 pr-1">
               {filteredLines.map((line) => {
                 const selected = workspaceMode === 'drills' && activeLine.id === line.id;
                 const mastery = masteryMap[line.id] ?? 0;
+                const srsCard = srsMap[line.id];
+                const level = line.difficulty ?? (line.niche ? 'Intermediate' : line.style === 'solid' ? 'Beginner' : 'Intermediate');
                 return (
                   <div
                     key={line.id}
                     onClick={() => startDrill(line)}
-                    className={`p-3 rounded-lg border transition-colors cursor-pointer ${
+                    className={`p-2.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
                       selected
                         ? 'bg-[#211C11] border-[#D4A135]'
                         : 'bg-[#0D1117] border-[#242B35] hover:border-[#3B4654]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-sm shrink-0 ${
-                            line.side === 'w'
-                              ? 'bg-[#F3EFE3]'
-                              : 'bg-[#262F3B] border border-[#6E7681]'
-                          }`}
-                        />
+                    <MiniOpeningBoard moves={line.moves} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
                         <span className="font-semibold text-sm text-[#EEF2F6] truncate">
                           {line.name}
                         </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-mono text-[11px] font-bold tabular-nums text-[#22C55E]">
+                            {mastery}%
+                          </span>
+                          {line.isCustom && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteCustomLine(line.id);
+                              }}
+                              className="text-[#8B949E] hover:text-[#F87171] cursor-pointer"
+                              aria-label={`Delete ${line.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {line.niche && (
-                          <span className="font-mono text-[10px] font-bold text-[#FACC15]">Niche</span>
-                        )}
-                        <span className="font-mono text-[11px] text-[#8B949E]">{line.eco}</span>
-                        <span className="font-mono text-[11px] font-bold tabular-nums text-[#22C55E]">
-                          {mastery}%
-                        </span>
-                        {line.isCustom && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteCustomLine(line.id);
-                            }}
-                            className="text-[#8B949E] hover:text-[#F87171] cursor-pointer"
-                            aria-label={`Delete ${line.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                      <div className="text-[11px] text-[#9BA6B2] tabular-nums">
+                        {line.side === 'w' ? '○ White' : '● Black'} · {Math.ceil(line.moves.length / 2)} moves · {level} · {line.eco}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="text-[#8B949E] truncate">{line.description}</span>
+                        {srsCard && (
+                          <span className={`shrink-0 font-mono font-bold ${isCardDue(srsCard) ? 'text-[#F59E0B]' : 'text-[#86EFAC]'}`}>
+                            {formatDueLabel(srsCard)}
+                          </span>
                         )}
                       </div>
                     </div>
-                    <p className="text-xs text-[#8B949E] mt-1 line-clamp-1">{line.description}</p>
                   </div>
                 );
               })}
@@ -1074,16 +1138,44 @@ export function GambitsModule({
                           <CheckCircle2 className="w-4 h-4" />
                           Line Mastered! ({Math.max(40, 100 - mistakesInLine * 20)}%)
                         </div>
+                        <div className="text-[11px] text-[#BBF7D0]">
+                          Schedule your spaced-repetition review:
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {([
+                            {q: 0 as const, label: 'Again', cls: 'bg-red-500/20 text-red-200 border-red-500/40'},
+                            {q: 3 as const, label: 'Hard', cls: 'bg-amber-500/20 text-amber-200 border-amber-500/40'},
+                            {q: 4 as const, label: 'Good', cls: 'bg-[#22C55E]/20 text-[#86EFAC] border-[#22C55E]/40'},
+                            {q: 5 as const, label: 'Easy', cls: 'bg-sky-500/20 text-sky-200 border-sky-500/40'},
+                          ]).map((btn) => (
+                            <button
+                              key={btn.label}
+                              type="button"
+                              onClick={() => {
+                                const updated = recordSrsReview(activeLine.id, btn.q);
+                                setSrsMap((prev) => ({...prev, [activeLine.id]: updated}));
+                                const idx = allLines.findIndex((l) => l.id === activeLine.id);
+                                const next = allLines[(idx + 1) % allLines.length];
+                                startDrill(next);
+                              }}
+                              className={`py-1.5 rounded-md border text-[11px] font-bold cursor-pointer ${btn.cls}`}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
+                            const updated = recordSrsReview(activeLine.id, mistakesInLine === 0 ? 4 : 3);
+                            setSrsMap((prev) => ({...prev, [activeLine.id]: updated}));
                             const idx = allLines.findIndex((l) => l.id === activeLine.id);
                             const next = allLines[(idx + 1) % allLines.length];
                             startDrill(next);
                           }}
                           className="w-full py-2 px-3 rounded-lg bg-[#D4A135] hover:bg-[#E0B146] text-[#111318] text-xs font-bold cursor-pointer"
                         >
-                          Drill Next Gambit
+                          Drill Next Opening
                         </button>
                       </div>
                     )}

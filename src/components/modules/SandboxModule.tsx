@@ -1,15 +1,20 @@
 import {useMemo, useRef, useState} from 'react';
 import {Chess, type Color, type PieceSymbol, type Square} from 'chess.js';
 import {
+  Camera,
+  Clock,
   Cpu,
   Eraser,
+  Grid,
   Play,
   RotateCcw,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type {ChessSettings} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
+import {ChessClockPanel} from '../ChessClockPanel';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
 
@@ -45,6 +50,10 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
   const [selectedBrush, setSelectedBrush] = useState<
     {color: Color; type: PieceSymbol} | 'eraser' | null
   >({color: 'w', type: 'n'});
+  const [sandboxTab, setSandboxTab] = useState<'editor' | 'clock' | 'scan'>('editor');
+  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
+  const [scanFenInput, setScanFenInput] = useState('');
+  const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<{from: string; to: string} | null>(null);
   const [statusMsg, setStatusMsg] = useState(
     'Empty board ready! Drag pieces from the tray onto any square, or click squares to place pieces and show moves to friends.',
@@ -164,8 +173,165 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
     }
   };
 
+  const handleScanImageChange = (file?: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setScanPreviewUrl(reader.result);
+        setScanFeedback(
+          'Board photo loaded! Paste the matching FEN below (or tap "Load Starting Setup" to adjust manually on the Board Editor).',
+        );
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLoadScanFen = () => {
+    const trimmed = scanFenInput.trim();
+    if (!trimmed) {
+      setScanFeedback('Enter a FEN string first, or open the Board Editor to place pieces manually.');
+      return;
+    }
+    try {
+      const c = new Chess(trimmed, {skipValidation: true});
+      chessRef.current = c;
+      setFen(c.fen());
+      setLastMove(null);
+      setSandboxTab('editor');
+      setMode('teach');
+      setStatusMsg('Loaded scanned FEN into the Board Editor. Verify pieces or tap Test Legal Moves!');
+      playChessSound('move', settings);
+    } catch {
+      setScanFeedback('That FEN could not be parsed. Double-check rank slashes (/) and piece letters.');
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-5">
+      {/* Top 3-Tool Navigation: Board Editor · Chess Clock · Scan a Board */}
+      <div className="flex flex-wrap items-center gap-2 bg-[#161B22] border border-[#2A323D] rounded-xl p-2 w-fit">
+        <button
+          type="button"
+          onClick={() => setSandboxTab('editor')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            sandboxTab === 'editor'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+          }`}
+        >
+          <Grid className="w-3.5 h-3.5" />
+          Board Editor
+        </button>
+        <button
+          type="button"
+          onClick={() => setSandboxTab('clock')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            sandboxTab === 'clock'
+              ? 'bg-[#22C55E] text-[#052E16]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          Chess Clock
+        </button>
+        <button
+          type="button"
+          onClick={() => setSandboxTab('scan')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            sandboxTab === 'scan'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+          }`}
+        >
+          <Camera className="w-3.5 h-3.5" />
+          Scan a Board
+        </button>
+      </div>
+
+      {sandboxTab === 'clock' ? (
+        <div className="max-w-xl mx-auto">
+          <ChessClockPanel />
+        </div>
+      ) : sandboxTab === 'scan' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
+                Scan a Real Board or Screenshot
+              </h2>
+              <p className="text-xs text-[#8B949E] mt-0.5">
+                Upload a photo of a chessboard from your camera roll or desktop, compare side-by-side, and load the FEN straight into the Board Editor or Engine Analysis. 100% free.
+              </p>
+            </div>
+
+            <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#30363D] hover:border-[#D4A135] bg-[#0D1117] p-6 cursor-pointer transition-colors">
+              <Upload className="w-6 h-6 text-[#D4A135]" />
+              <span className="text-xs font-bold text-[#F0F3F6]">
+                Choose Board Photo or Take Picture
+              </span>
+              <span className="text-[11px] text-[#8B949E]">PNG, JPG, or WebP · Stays local in your browser</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleScanImageChange(e.target.files?.[0])}
+              />
+            </label>
+
+            {scanPreviewUrl && (
+              <div className="rounded-xl overflow-hidden border border-[#2A323D] bg-[#0D1117]">
+                <img
+                  src={scanPreviewUrl}
+                  alt="Uploaded chessboard preview"
+                  className="w-full max-h-[420px] object-contain"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
+            <h3 className="font-display text-base font-bold text-[#F0F3F6]">
+              Quick FEN Setup Helper
+            </h3>
+            <p className="text-xs text-[#8B949E] leading-relaxed">
+              Paste a FEN position from your notes, a book, or another app to jump right into legal testing and engine review.
+            </p>
+            <textarea
+              rows={3}
+              value={scanFenInput}
+              onChange={(e) => setScanFenInput(e.target.value)}
+              placeholder="e.g. r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
+              className="w-full px-3 py-2 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs font-mono text-[#EEF2F6]"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleLoadScanFen}
+                className="flex-1 py-2.5 px-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold cursor-pointer"
+              >
+                Load into Board Editor
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  loadPosition(new Chess().fen(), 'Starting setup loaded. Adjust squares to match your photo.', false);
+                  setSandboxTab('editor');
+                }}
+                className="py-2.5 px-3 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-xs font-semibold cursor-pointer"
+              >
+                Start Fresh
+              </button>
+            </div>
+            {scanFeedback && (
+              <div className="rounded-lg bg-[#0D1117] border border-[#2A323D] p-3 text-xs text-[#C9D1D9]">
+                {scanFeedback}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left: Empty / Interactive Teaching Board */}
       <div className="lg:col-span-7 flex flex-col items-center gap-3">
         <div className="w-full max-w-[540px] flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-lg bg-[#161B22] border border-[#2A323D] text-xs">
@@ -375,6 +541,8 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
           Send Legal Position to Engine Analysis
         </button>
       </div>
+        </div>
+      )}
     </div>
   );
 }

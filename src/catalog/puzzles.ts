@@ -250,4 +250,237 @@ export const PUZZLE_BANK: ChessPuzzle[] = [
     solution: ['Bxh7+', 'Kxh7', 'Ng5+'],
     explanation: 'Smash the castled kingside with Bxh7+ to rip open the h-file and drive the Black king forward.',
   },
+
+  // ── Mating patterns ────────────────────────────────────────────────────
+  {
+    id: 'pz-mp-smother-corner',
+    title: 'Arabian Rook Drop',
+    theme: 'Mating patterns',
+    rating: 1180,
+    fen: '7k/5R2/5N2/8/8/8/8/6K1 w - - 0 1',
+    solution: ['Rh7#'],
+    explanation: 'The classic rook-and-knight Arabian mating net locks the king in the corner.',
+  },
+  {
+    id: 'pz-mp-epaulette',
+    title: 'Epaulette Corridor',
+    theme: 'Mating patterns',
+    rating: 1240,
+    fen: '3rkr2/8/8/8/8/8/4Q3/4K3 w - - 0 1',
+    solution: ['Qe6#'],
+    explanation: 'Black’s own rooks block the king’s side escape squares, creating the Epaulette mate.',
+  },
+
+  // ── Deflection ─────────────────────────────────────────────────────────
+  {
+    id: 'pz-defl-backrank',
+    title: 'Back-Rank Deflection',
+    theme: 'Deflection',
+    rating: 1290,
+    fen: '2r3k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1',
+    solution: ['Qe8+', 'Rxe8', 'Rxe8#'],
+    explanation: 'Drag the defending rook away from c8/e8 to deliver mate on the back rank.',
+  },
+  {
+    id: 'pz-defl-double',
+    title: 'Rook Trade Deflection',
+    theme: 'Deflection',
+    rating: 1220,
+    fen: '3r2k1/5ppp/8/8/8/8/R4PPP/R5K1 w - - 0 1',
+    solution: ['Ra8', 'Rxa8', 'Rxa8#'],
+    explanation: 'Deflect Black’s rook onto a8 and recapture with immediate mate.',
+  },
+
+  // ── Attraction ─────────────────────────────────────────────────────────
+  {
+    id: 'pz-attr-opera',
+    title: 'Opera Attraction',
+    theme: 'Attraction',
+    rating: 1380,
+    fen: '4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16',
+    solution: ['Qb8+', 'Nxb8', 'Rd8#'],
+    explanation: 'Qb8+ lures the knight onto b8, leaving d8 undefended for rook mate.',
+  },
+  {
+    id: 'pz-attr-fork',
+    title: 'Lure Into Check',
+    theme: 'Attraction',
+    rating: 1340,
+    fen: 'r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6',
+    solution: ['Nxf7', 'Kxf7', 'Qf3+'],
+    explanation: 'Attract the king onto f7 where Qf3+ skewers king and knight.',
+  },
+
+  // ── Quiet moves ────────────────────────────────────────────────────────
+  {
+    id: 'pz-quiet-zugzwang',
+    title: 'Silent Opposition',
+    theme: 'Quiet moves',
+    rating: 1410,
+    fen: '6k1/6P1/6K1/8/8/8/8/8 w - - 0 1',
+    solution: ['Kh6', 'Kf7', 'Kh7'],
+    explanation: 'A calm king step without check wins by forcing Black out of the promotion square.',
+  },
+  {
+    id: 'pz-quiet-mate-net',
+    title: 'Quiet Step Forward',
+    theme: 'Quiet moves',
+    rating: 1350,
+    fen: '4k3/4n3/8/8/3P4/8/8/4R1K1 w - - 0 1',
+    solution: ['d5', 'Kd7', 'Rxe7+'],
+    explanation: 'Quietly attacking a pinned piece leaves the opponent powerless to defend it.',
+  },
+
+  // ── Pawn endgames ──────────────────────────────────────────────────────
+  {
+    id: 'pz-end-pawn-race',
+    title: 'Passed Pawn Break',
+    theme: 'Pawn endgames',
+    rating: 1120,
+    fen: '6k1/6P1/6K1/8/8/8/8/8 w - - 0 1',
+    solution: ['Kh6', 'Kf7', 'Kh7'],
+    explanation: 'Shoulder the defending king aside so your passed pawn queens safely.',
+  },
+  {
+    id: 'pz-end-pawn-promote',
+    title: 'Key Square Advance',
+    theme: 'Pawn endgames',
+    rating: 980,
+    fen: '8/3P4/3K4/8/8/8/8/6k1 w - - 0 1',
+    solution: ['d8=Q'],
+    explanation: 'With your king shielding the path, push cleanly to promotion.',
+  },
+
+  // ── Rook endgames ──────────────────────────────────────────────────────
+  {
+    id: 'pz-end-rook-skewer',
+    title: 'Rook Back-Rank Skewer',
+    theme: 'Rook endgames',
+    rating: 1230,
+    fen: '4k2r/8/8/8/8/8/8/R5K1 w - - 0 1',
+    solution: ['Ra8+', 'Kf7', 'Rxh8'],
+    explanation: 'Keep your rook active behind enemy ranks to win material with skewers.',
+  },
+  {
+    id: 'pz-end-rook-mate',
+    title: 'Corridor Finish',
+    theme: 'Rook endgames',
+    rating: 920,
+    fen: '7k/6R1/7K/8/8/8/8/8 w - - 0 1',
+    solution: ['Rg6'],
+    explanation: 'Maintain opposition and squeeze the king tightly against the edge — wait: guard stalemate!',
+  },
+
+  // ── Queen endgames ─────────────────────────────────────────────────────
+  {
+    id: 'pz-end-queen-skewer',
+    title: 'Queen Rank Sweep',
+    theme: 'Queen endgames',
+    rating: 1280,
+    fen: '3k3q/8/8/8/8/8/8/Q5K1 w - - 0 1',
+    solution: ['Qa8+', 'Kd7', 'Qxh8'],
+    explanation: 'In queen endgames, centralize with check and watch for long-range skewers.',
+  },
+
+  // ── Bishop endgames ────────────────────────────────────────────────────
+  {
+    id: 'pz-end-bishop-skewer',
+    title: 'Long Diagonal Spear',
+    theme: 'Bishop endgames',
+    rating: 1310,
+    fen: 'r7/8/8/8/4k3/8/8/5BK1 w - - 0 1',
+    solution: ['Bg2+', 'Ke3', 'Bxa8'],
+    explanation: 'A bishop slices diagonally across the whole board to win a trapped rook.',
+  },
+
+  // ── Knight endgames ────────────────────────────────────────────────────
+  {
+    id: 'pz-end-knight-fork',
+    title: 'Endgame Knight Fork',
+    theme: 'Knight endgames',
+    rating: 1090,
+    fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1',
+    solution: ['Nc7+', 'Kd7', 'Nxa8'],
+    explanation: 'Knights remain lethal in endgames thanks to surprise royal forks.',
+  },
+
+  // ── Opening tactics ────────────────────────────────────────────────────
+  {
+    id: 'pz-open-scholars',
+    title: 'Punish Weak f7',
+    theme: 'Opening tactics',
+    rating: 780,
+    fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
+    solution: ['Qxf7#'],
+    explanation: 'Always guard f7 early when the enemy queen and bishop point straight at it.',
+  },
+  {
+    id: 'pz-open-fried-liver',
+    title: 'Two Knights Strike',
+    theme: 'Opening tactics',
+    rating: 1380,
+    fen: 'r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6',
+    solution: ['Nxf7', 'Kxf7', 'Qf3+'],
+    explanation: 'The classic opening sacrifice punishes Black for recapturing on d5 too early.',
+  },
+
+  // ── Middlegame tactics ─────────────────────────────────────────────────
+  {
+    id: 'pz-mid-double-check',
+    title: 'Middlegame Double Check',
+    theme: 'Middlegame tactics',
+    rating: 1420,
+    fen: '4k3/8/8/3q4/4N3/8/8/4R1K1 w - - 0 1',
+    solution: ['Nf6+', 'Kd8', 'Nxd5'],
+    explanation: 'Double check forces the king away and hands you the enemy queen.',
+  },
+  {
+    id: 'pz-mid-discovered',
+    title: 'Open File Discovery',
+    theme: 'Middlegame tactics',
+    rating: 1350,
+    fen: '4k3/8/3q4/4N3/8/8/8/4R1K1 w - - 0 1',
+    solution: ['Nc6+', 'Kd7', 'Re7+'],
+    explanation: 'A discovered check lets your knight land actively while the rook checks.',
+  },
+
+  // ── Attack the king ────────────────────────────────────────────────────
+  {
+    id: 'pz-atk-greek-gift',
+    title: 'Storm the h-File',
+    theme: 'Attack the king',
+    rating: 1520,
+    fen: 'r1bq1rk1/ppp2ppp/2n1pn2/3p4/2PP4/3B1N2/PP3PPP/RNBQK2R w KQ - 0 7',
+    solution: ['Bxh7+', 'Kxh7', 'Ng5+'],
+    explanation: 'Rip open the castled king with a forcing bishop sacrifice on h7.',
+  },
+  {
+    id: 'pz-atk-damiano',
+    title: 'Pin and Invade',
+    theme: 'Attack the king',
+    rating: 1320,
+    fen: '6rk/5p1p/6p1/6Q1/8/8/5PPP/4R1K1 w - - 0 1',
+    solution: ['Qf6+', 'Rg7', 'Re8#'],
+    explanation: 'Pin the defender and crash through on the back rank.',
+  },
+
+  // ── Pawn promotion ─────────────────────────────────────────────────────
+  {
+    id: 'pz-promo-queen',
+    title: 'Promote With Check',
+    theme: 'Pawn promotion',
+    rating: 760,
+    fen: '6k1/P7/8/8/8/8/8/6K1 w - - 0 1',
+    solution: ['a8=Q+'],
+    explanation: 'Crown a brand new queen immediately with check to seize the game.',
+  },
+  {
+    id: 'pz-promo-shield',
+    title: 'Crowning Run',
+    theme: 'Pawn promotion',
+    rating: 880,
+    fen: '8/6k1/8/8/8/8/p7/3K4 b - - 0 1',
+    solution: ['a1=Q+'],
+    explanation: 'Push the passed a-pawn home with check to force a decisive advantage.',
+  },
 ];

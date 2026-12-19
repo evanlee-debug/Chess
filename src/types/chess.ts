@@ -99,6 +99,10 @@ export interface ChessSettings {
   showSuggestionArrows?: boolean;
   showThreatArrows?: boolean;
   analysisMaxTimeMs?: number;
+  playAs?: 'w' | 'b' | 'random';
+  vibration?: boolean;
+  emotes?: boolean;
+  zenMode?: boolean;
 }
 
 export type ExperienceTier = 'beginner' | 'club' | 'advanced' | 'master';
@@ -164,6 +168,7 @@ export interface GambitLine {
   style: 'aggressive' | 'solid';
   niche?: boolean;
   description: string;
+  difficulty?: 'Beginner' | 'Intermediate' | 'Advanced';
   moves: GambitMoveStep[];
   isCustom?: boolean;
 }
@@ -190,7 +195,20 @@ export type PuzzleTheme =
   | 'Pin'
   | 'Skewer'
   | 'Discovered Attack'
-  | 'Sacrifice';
+  | 'Sacrifice'
+  | 'Mating patterns'
+  | 'Deflection'
+  | 'Attraction'
+  | 'Quiet moves'
+  | 'Pawn endgames'
+  | 'Rook endgames'
+  | 'Queen endgames'
+  | 'Bishop endgames'
+  | 'Knight endgames'
+  | 'Opening tactics'
+  | 'Middlegame tactics'
+  | 'Attack the king'
+  | 'Pawn promotion';
 
 export interface ChessPuzzle {
   id: string;

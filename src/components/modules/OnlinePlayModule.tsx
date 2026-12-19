@@ -42,6 +42,7 @@ import {getCapturedSummary} from '../../utils/material';
 import {playChessSound} from '../../utils/sound';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
 import {EquippedBadgeTag} from '../EquippedBadgeTag';
+import {FormatMatchHub, type FormatMatchConfig} from '../FormatMatchHub';
 import {InteractiveChessboard, type PremoveData} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
 
@@ -463,21 +464,33 @@ export function OnlinePlayModule({
   }, []);
 
   // Optional Solo Server-Bot Sparring (clearly labeled fallback when testing alone)
-  const startSoloSparring = useCallback(() => {
-    const fresh = new Chess();
+  const startSoloSparring = useCallback((cfg?: FormatMatchConfig) => {
+    const fresh = cfg?.startingFen ? new Chess(cfg.startingFen) : new Chess();
     const oppElo = currentPlayerRating;
+    const playPref = settings.playAs ?? 'w';
+    const resolvedColor: 'w' | 'b' =
+      playPref === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : playPref;
+    const chosenTc: TimeControl = cfg
+      ? {
+          id: `${cfg.timeMinutes}+${cfg.incrementSec}`,
+          label: cfg.label,
+          minutes: cfg.timeMinutes,
+          increment: cfg.incrementSec,
+          category: cfg.timeMinutes <= 1 ? 'Bullet' : cfg.timeMinutes <= 5 ? 'Blitz' : 'Rapid',
+        }
+      : selectedTc;
     chessRef.current = fresh;
     matchActiveRef.current = true;
     setMatchMode('sparring');
     setLobbyState('idle');
-    setActiveRoomCode('SOLO-SPARRING');
+    setActiveRoomCode(cfg ? cfg.label : 'SOLO-SPARRING');
     setOpponent({
       name: `Club Engine (${oppElo})`,
       elo: oppElo,
       equippedBadgeId: null,
     });
-    setPlayerColor('w');
-    setMatchTc(selectedTc);
+    setPlayerColor(resolvedColor);
+    setMatchTc(chosenTc);
     setFen(fresh.fen());
     setPgnText('');
     setMoveHistory([]);
@@ -485,8 +498,8 @@ export function OnlinePlayModule({
     setLastSan(null);
     setLastLan(null);
     setPremove(null);
-    setWhiteMs(selectedTc.minutes * 60 * 1000);
-    setBlackMs(selectedTc.minutes * 60 * 1000);
+    setWhiteMs(chosenTc.minutes * 60 * 1000);
+    setBlackMs(chosenTc.minutes * 60 * 1000);
     setGameOverInfo(null);
     setDrawOfferedByOpponent(false);
     setRoomChat([]);
@@ -864,7 +877,7 @@ export function OnlinePlayModule({
                 </div>
                 <button
                   type="button"
-                  onClick={startSoloSparring}
+                  onClick={() => startSoloSparring()}
                   className="px-3 py-1.5 rounded-md bg-[#2A210D] border border-[#D4A135]/70 text-[#FACC15] font-bold whitespace-nowrap cursor-pointer"
                 >
                   Play Solo Sparring Instead
@@ -903,7 +916,7 @@ export function OnlinePlayModule({
                 </button>
                 <button
                   type="button"
-                  onClick={startSoloSparring}
+                  onClick={() => startSoloSparring()}
                   className="py-3.5 px-4 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[#EEF2F6] font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Swords className="w-4 h-4 text-[#D4A135]" />
@@ -915,6 +928,8 @@ export function OnlinePlayModule({
 
           {/* Friend Challenge WebSocket Room */}
           <div className="lg:col-span-5 flex flex-col gap-5">
+            <FormatMatchHub onLaunchMatch={(cfg) => startSoloSparring(cfg)} compact />
+
             <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-[#D4A135]" />

@@ -8,8 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  Copy,
   Cpu,
+  MessageSquare,
   RotateCcw,
+  Send,
+  Share2,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -113,6 +117,64 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
   const [retryMode, setRetryMode] = useState(false);
   const [retryTarget, setRetryTarget] = useState<AnalyzedMove | null>(null);
   const [retryFeedback, setRetryFeedback] = useState('');
+  const [copyToast, setCopyToast] = useState('');
+  const [chatQuestion, setChatQuestion] = useState('');
+  const [chatMessages, setChatMessages] = useState<Array<{role: 'user' | 'coach'; text: string; fen?: string}>>([]);
+
+  const exportSharePng = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 420;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#0D1117';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#D4A135';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+    ctx.fillStyle = '#D4A135';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('CHESSEON · ARCADE GAME REVIEW', 44, 62);
+    ctx.fillStyle = '#F5F7FA';
+    ctx.font = 'bold 46px sans-serif';
+    ctx.fillText(`White ${whiteAcc}%  ·  Black ${blackAcc}%`, 44, 145);
+    ctx.fillStyle = '#22C55E';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText(
+      `Brilliant: ${classCounts.w.brilliant + classCounts.b.brilliant}   Best: ${classCounts.w.best + classCounts.b.best}   Mistakes: ${classCounts.w.mistake + classCounts.b.mistake}`,
+      44,
+      208,
+    );
+    ctx.fillStyle = '#9CA3AF';
+    ctx.font = '18px monospace';
+    ctx.fillText(`Moves analyzed: ${analyzedMoves.length}`, 44, 260);
+    ctx.fillText('100% Free Chess · chesseon.onrender.com', 44, 365);
+    const link = document.createElement('a');
+    link.download = 'chesseon-game-review.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    setCopyToast('Card exported!');
+    window.setTimeout(() => setCopyToast(''), 2000);
+  };
+
+  const askCoachAboutMove = (promptText: string) => {
+    const q = promptText.trim();
+    if (!q) return;
+    const mv = activeMove || analyzedMoves[analyzedMoves.length - 1];
+    const snapFen = mv?.fenAfter || new Chess().fen();
+    const reply = (() => {
+      if (!mv) return 'Load or step to any move first so I can explain the position.';
+      if (mv.classification === 'blunder' || mv.classification === 'mistake' || mv.classification === 'inaccuracy') {
+        return `On move ${mv.moveNumber}${mv.color === 'w' ? '.' : '...'} ${mv.san}, the evaluation swung by ${Math.round(mv.cpLoss)} centipawns. Consider ${mv.bestMoveSan} instead — it keeps your pieces coordinated and prevents tactical counterplay.`;
+      }
+      if (mv.classification === 'brilliant' || mv.classification === 'great') {
+        return `${mv.san} is a standout move! It creates sharp initiative and keeps your opponent under serious pressure while maximizing piece activity.`;
+      }
+      return `${mv.san} is solid (${CLASS_META[mv.classification].label}). Check if your worst-placed piece can improve next, and compare against ${mv.bestMoveSan}.`;
+    })();
+    setChatMessages((prev) => [...prev, {role: 'user', text: q}, {role: 'coach', text: reply, fen: snapFen}]);
+    setChatQuestion('');
+  };
 
   const runAnalysis = (pgnStr: string, startFen?: string) => {
     setLoadError('');
@@ -493,6 +555,50 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
               <Cpu className="w-5 h-5 text-[#D4A135]" />
             </div>
 
+            {/* Arcade Review Summary Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0D1117] border border-[#D4A135]/30 px-3 py-2.5 text-xs">
+              <div className="font-mono font-bold tabular-nums text-[#F0C95E]">
+                {plyCursor} / {analyzedMoves.length} MOVES ·{' '}
+                <span className="text-[#86EFAC]">
+                  {(() => {
+                    const g = new Chess(activeMove?.fenAfter || new Chess().fen());
+                    const vals: Record<string, number> = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
+                    let lead = 0;
+                    for (const row of g.board()) {
+                      for (const sq of row) {
+                        if (!sq) continue;
+                        lead += sq.color === 'w' ? vals[sq.type] : -vals[sq.type];
+                      }
+                    }
+                    return lead === 0 ? 'Even material' : lead > 0 ? `White +${lead}` : `Black +${Math.abs(lead)}`;
+                  })()}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(pgnInput).catch(() => {});
+                    setCopyToast('PGN copied!');
+                    window.setTimeout(() => setCopyToast(''), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#161B22] border border-[#2A323D] hover:border-[#D4A135]/50 font-semibold text-[#E5E7EB] cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  Copy PGN
+                </button>
+                <button
+                  type="button"
+                  onClick={exportSharePng}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#D4A135] text-[#0D1117] font-bold cursor-pointer"
+                >
+                  <Share2 className="w-3 h-3" />
+                  Flex It
+                </button>
+                {copyToast && <span className="text-[10px] font-bold text-[#22C55E]">{copyToast}</span>}
+              </div>
+            </div>
+
             {/* Dual Accuracy Rings */}
             <div className="grid grid-cols-2 gap-3">
               <AccuracyRing label="White" accuracy={whiteAcc} isWhite />
@@ -682,6 +788,61 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                 <Upload className="w-3.5 h-3.5" />
                 Analyze FEN / PGN
               </button>
+            </div>
+
+            {/* Ask About This Game Snapshot Chat */}
+            <div className="space-y-2 pt-2 border-t border-[#242B35]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#F0C95E] flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Ask About This Game
+                </span>
+                <button
+                  type="button"
+                  onClick={() => askCoachAboutMove('Why is this a mistake for me?')}
+                  className="text-[10px] font-semibold text-[#93C5FD] hover:underline cursor-pointer"
+                >
+                  Why is this a mistake?
+                </button>
+              </div>
+              {chatMessages.length > 0 && (
+                <div className="max-h-36 overflow-y-auto space-y-2 rounded-lg bg-[#0D1117] border border-[#242B35] p-2.5 text-xs">
+                  {chatMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      className={`rounded-lg px-2.5 py-1.5 ${
+                        msg.role === 'user'
+                          ? 'bg-[#D4A135]/15 text-[#FDE68A] ml-6'
+                          : 'bg-[#161B22] text-[#D1D5DB] mr-4 border border-white/5'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  askCoachAboutMove(chatQuestion);
+                }}
+                className="flex gap-1.5"
+              >
+                <input
+                  type="text"
+                  value={chatQuestion}
+                  onChange={(e) => setChatQuestion(e.target.value)}
+                  placeholder="Ask about the current move..."
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-[#D4A135] text-[#0D1117] font-bold cursor-pointer"
+                  aria-label="Send question"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </form>
             </div>
           </div>
         </div>

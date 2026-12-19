@@ -622,6 +622,36 @@ export function SettingsDrawer({
                 />
               </div>
 
+              {/* Default Color Preference */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-[#9BA6B2]">Default Side (Play As)</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {id: 'w', label: 'White'},
+                      {id: 'b', label: 'Black'},
+                      {id: 'random', label: 'Random'},
+                    ] as const
+                  ).map((opt) => {
+                    const active = (settings.playAs ?? 'w') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange((p) => ({...p, playAs: opt.id}))}
+                        className={`py-2 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
+                            : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#444C56]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Gameplay & Visual Toggles */}
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-[#9BA6B2]">Board & Controls</label>
@@ -661,9 +691,29 @@ export function SettingsDrawer({
                       label: 'Right-Click Arrows & Highlights',
                       desc: 'Right-drag arrows (Shift=Green, Alt=Yellow, Ctrl=Blue)',
                     },
+                    {
+                      key: 'vibration',
+                      label: 'Vibration & Haptics',
+                      desc: 'Subtle tactile feedback on captures, checks, and clock taps',
+                    },
+                    {
+                      key: 'emotes',
+                      label: 'In-Game Emotes',
+                      desc: 'Allow quick friendly emotes during live matches',
+                    },
+                    {
+                      key: 'zenMode',
+                      label: 'Zen Mode (Distraction-Free Board)',
+                      desc: 'Hide clutter for calm, focused play — 100% free',
+                    },
                   ].map((item) => {
                     const rawVal = settings[item.key as keyof ChessSettings];
-                    const checked = rawVal === undefined ? true : Boolean(rawVal);
+                    const checked =
+                      item.key === 'zenMode'
+                        ? Boolean(rawVal)
+                        : rawVal === undefined
+                          ? true
+                          : Boolean(rawVal);
                     return (
                       <div
                         key={item.key}

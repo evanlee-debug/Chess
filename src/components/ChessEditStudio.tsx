@@ -3,7 +3,9 @@ import {Chess, type Move, type Square} from 'chess.js';
 import {
   Clapperboard,
   Crosshair,
+  Download,
   Film,
+  Link2,
   Maximize2,
   Pause,
   Play,
@@ -64,6 +66,21 @@ const FX_PRESETS: Array<{
   {id: 'hud-bracket', label: 'HUD Bracket FX', desc: 'Corner target lock & live square coordinates'},
 ];
 
+const TEMPLATES = [
+  {id: 'aura', label: 'Aura', desc: 'Warm gold glow pulse on every critical move'},
+  {id: 'scene3d', label: '3D Scene', desc: 'Angled tabletop depth tilt with dramatic perspective'},
+  {id: 'drift', label: 'Drift', desc: 'Subtle cinematic drift across the board'},
+  {id: 'skyfall', label: 'Skyfall', desc: 'High-contrast dark tension & crimson checkmate'},
+] as const;
+
+const VIRAL_FORMATS = [
+  {id: 'just-move', label: 'Just the move'},
+  {id: 'meme', label: 'Meme reaction'},
+  {id: 'wrong-first', label: 'Wrong moves first'},
+  {id: 'countdown', label: 'Can you find it? (5s)'},
+  {id: 'spotlight', label: 'Spotlight'},
+] as const;
+
 const TEMPO_MS: Record<'1x' | '1.5x' | 'beat', number> = {
   '1x': 780,
   '1.5x': 520,
@@ -121,12 +138,63 @@ export function ChessEditStudio({
   const activeClip = clips.find((c) => c.id === selectedClipId) ?? clips[0];
 
   const [fxPreset, setFxPreset] = useState<Exclude<EditFxPresetId, 'off'>>(activeClip.defaultFx);
+  const [template, setTemplate] = useState<(typeof TEMPLATES)[number]['id']>('aura');
+  const [clipFormat, setClipFormat] = useState<(typeof VIRAL_FORMATS)[number]['id']>('just-move');
+  const [countdownSec, setCountdownSec] = useState(5);
+  const [shareToast, setShareToast] = useState('');
   const [tempo, setTempo] = useState<'1x' | '1.5x' | 'beat'>('beat');
   const [framing, setFraming] = useState<'vertical' | 'wide'>('vertical');
   const [editSfxEnabled, setEditSfxEnabled] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [ply, setPly] = useState(0);
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    if (clipFormat !== 'countdown' || !playing) return;
+    setCountdownSec(5);
+    const id = window.setInterval(() => {
+      setCountdownSec((s) => (s <= 1 ? 5 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [clipFormat, playing]);
+
+  const exportClipImage = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = framing === 'vertical' ? 540 : 800;
+    canvas.height = framing === 'vertical' ? 760 : 480;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#0A0C10';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#D4A135';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+    ctx.fillStyle = '#D4A135';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('CHESSEON REPLAY STUDIO', 40, 62);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(activeClip.title, 40, 114);
+    ctx.fillStyle = '#22C55E';
+    ctx.font = 'bold 22px monospace';
+    ctx.fillText(captionBadge, 40, 160);
+    ctx.fillStyle = '#9CA3AF';
+    ctx.font = '16px monospace';
+    ctx.fillText(`Template: ${template.toUpperCase()} · Format: ${clipFormat}`, 40, canvas.height - 54);
+    const a = document.createElement('a');
+    a.download = `chesseon-${activeClip.id}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    setShareToast('PNG saved!');
+    window.setTimeout(() => setShareToast(''), 1800);
+  };
+
+  const copyReviewLink = () => {
+    const url = `${window.location.origin}${window.location.pathname}?clip=${encodeURIComponent(activeClip.id)}&ply=${ply}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setShareToast('Review link copied!');
+    window.setTimeout(() => setShareToast(''), 1800);
+  };
 
   const review = useMemo(() => classifyGameMoves(activeClip.pgn), [activeClip.pgn]);
   const moves: AnalyzedMove[] = review.moves;
@@ -263,17 +331,47 @@ export function ChessEditStudio({
             </span>
           </div>
 
-          {/* Interactive Board Stage with Active FX Overlay */}
-          <InteractiveChessboard
-            fen={currentFen}
-            settings={{...settings, liveEvalBar: framing === 'wide'}}
-            lastMove={currentMove ? {from: currentMove.from, to: currentMove.to} : null}
-            moveBadges={moveBadges}
-            editFx={editFxState}
-            evalCp={currentMove?.evalAfterCp ?? 0}
-            interactive={false}
-            maxWidthClass={framing === 'vertical' ? 'max-w-[380px]' : 'max-w-[540px]'}
-          />
+          {/* Interactive Board Stage with Active FX Overlay + Template Motion */}
+          <div
+            className={`relative w-full flex justify-center transition-all duration-500 ${
+              template === 'aura'
+                ? 'rounded-xl p-1 shadow-[0_0_32px_rgba(212,161,53,0.28)]'
+                : template === 'scene3d'
+                  ? '[transform:perspective(900px)_rotateX(12deg)]'
+                  : template === 'drift'
+                    ? 'translate-y-[-2px] scale-[1.01]'
+                    : ''
+            }`}
+          >
+            <InteractiveChessboard
+              fen={currentFen}
+              settings={{...settings, liveEvalBar: framing === 'wide'}}
+              lastMove={currentMove ? {from: currentMove.from, to: currentMove.to} : null}
+              moveBadges={moveBadges}
+              editFx={editFxState}
+              evalCp={currentMove?.evalAfterCp ?? 0}
+              interactive={false}
+              maxWidthClass={framing === 'vertical' ? 'max-w-[380px]' : 'max-w-[540px]'}
+            />
+            {clipFormat === 'spotlight' && (
+              <div className="pointer-events-none absolute inset-0 rounded-xl bg-[radial-gradient(circle_at_center,transparent_38%,rgba(0,0,0,0.68)_100%)]" />
+            )}
+            {clipFormat === 'countdown' && (
+              <div className="pointer-events-none absolute top-3 right-3 rounded-xl bg-[#0D1117]/90 border border-[#D4A135] px-3 py-1.5 font-mono text-lg font-black text-[#F0C95E] tabular-nums">
+                Find it · {countdownSec}s
+              </div>
+            )}
+            {clipFormat === 'meme' && currentMove && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-xl bg-[#0D1117]/90 border border-[#22C55E]/60 px-3 py-1 text-xs font-black uppercase tracking-wider text-[#86EFAC] whitespace-nowrap">
+                {isMate ? 'BOOM · CHECKMATE!' : currentMove.classification === 'brilliant' ? 'OH NO MY PIECE... WAIT!' : 'WAIT FOR IT...'}
+              </div>
+            )}
+            {clipFormat === 'wrong-first' && currentMove && (
+              <div className="pointer-events-none absolute top-3 left-3 rounded-lg bg-red-600/90 px-2.5 py-1 text-[11px] font-black text-white">
+                ✕ Don’t miss {currentMove.bestMoveSan || currentMove.san}!
+              </div>
+            )}
+          </div>
 
           {/* Bottom Timeline Scrubber */}
           <div className="w-full space-y-2 pt-1">
@@ -466,6 +564,72 @@ export function ChessEditStudio({
             {editSfxEnabled ? 'ON' : 'MUTED'}
           </span>
         </button>
+
+        {/* Video Templates */}
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-[#C9D1D9]">Game Video Template</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => {
+                  setTemplate(tpl.id);
+                  if (tpl.id === 'skyfall') setFxPreset('skyfall');
+                }}
+                className={`px-2.5 py-2 rounded-lg border text-left text-xs font-semibold cursor-pointer ${
+                  template === tpl.id
+                    ? 'border-[#D4A135] bg-[#D4A135]/15 text-[#F0C95E]'
+                    : 'border-[#222732] bg-[#0C0E13] text-[#9BA3B0] hover:text-white'
+                }`}
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 5 Smart-Move Viral Clip Formats */}
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-[#C9D1D9]">Smart-Move Clip Format</div>
+          <div className="flex flex-wrap gap-1.5">
+            {VIRAL_FORMATS.map((fmt) => (
+              <button
+                key={fmt.id}
+                type="button"
+                onClick={() => setClipFormat(fmt.id)}
+                className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                  clipFormat === fmt.id
+                    ? 'border-[#22C55E] bg-[#22C55E]/15 text-[#86EFAC]'
+                    : 'border-[#222732] bg-[#0C0E13] text-[#9BA3B0] hover:text-white'
+                }`}
+              >
+                {fmt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Export & Share */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={exportClipImage}
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#D4A135] text-[#0D1117] text-xs font-bold cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Share As Image
+          </button>
+          <button
+            type="button"
+            onClick={copyReviewLink}
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-[#2A323D] bg-[#0C0E13] hover:border-[#D4A135]/50 text-[#F5F7FA] text-xs font-semibold cursor-pointer"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            Share Review Link
+          </button>
+        </div>
+        {shareToast && <div className="text-center text-xs font-bold text-[#22C55E]">{shareToast}</div>}
 
         {/* Built-in Viral Edit Clips */}
         <div className="space-y-2 pt-2 border-t border-[#222732]">

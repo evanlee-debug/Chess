@@ -417,12 +417,6 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
       style: 'Grumpy yet lovable old-school chess grandpa cat grumbling warmly about flashy gambits',
     };
   }
-  if (id === 'bot-coach-danny') {
-    return {
-      voiceName: 'Puck',
-      style: 'High-energy, enthusiastic Chess.com master coach speaking briskly with booming optimism',
-    };
-  }
   if (
     id === 'bot-sister-sara' ||
     id === 'bot-humpy' ||
@@ -1778,21 +1772,29 @@ async function startServer() {
   });
 
   // =========================================================================
-  // Free Public-Domain Books Reader Proxy (Gutendex / Project Gutenberg)
+  // Free Public-Domain Books Reader Proxy (Direct Project Gutenberg + OPDS)
   // =========================================================================
   const BOOK_PAGE_SIZE = 2400;
-  const MAX_BOOK_TEXT_CHARS = 240_000;
+  const MAX_BOOK_TEXT_CHARS = 320_000;
   const bookTextCache = new Map<number, {title: string; author: string; text: string; sourceUrl: string}>();
 
-  function isSafeGutenbergUrl(rawUrl: string): boolean {
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'https:') return false;
-      const host = parsed.hostname.toLowerCase();
-      return host === 'www.gutenberg.org' || host === 'gutenberg.org';
-    } catch {
-      return false;
-    }
+  function decodeXmlEntities(raw: string): string {
+    return raw
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'");
+  }
+
+  function extractGutenbergHeader(raw: string, fallbackId: number): {title: string; author: string} {
+    const header = raw.slice(0, 6000);
+    const titleMatch = header.match(/^Title:\s*(.+)$/im);
+    const authorMatch = header.match(/^Author:\s*(.+)$/im);
+    return {
+      title: (titleMatch?.[1]?.trim() || `Public Domain Book #${fallbackId}`).slice(0, 140),
+      author: (authorMatch?.[1]?.trim() || 'Public Domain Author').slice(0, 90),
+    };
   }
 
   function cleanGutenbergText(raw: string): string {
@@ -1811,48 +1813,70 @@ async function startServer() {
     return text.trim().slice(0, MAX_BOOK_TEXT_CHARS);
   }
 
+  function parseGutenbergOpdsBooks(xml: string): Array<{
+    id: number;
+    title: string;
+    author: string;
+    subjects: string[];
+    downloadCount: number;
+    hasText: boolean;
+  }> {
+    const books: Array<{
+      id: number;
+      title: string;
+      author: string;
+      subjects: string[];
+      downloadCount: number;
+      hasText: boolean;
+    }> = [];
+    const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = entryRegex.exec(xml)) !== null) {
+      const entry = match[1];
+      const idMatch = entry.match(/<id>https?:\/\/www\.gutenberg\.org\/ebooks\/(\d+)\.opds<\/id>/i);
+      if (!idMatch) continue;
+      const id = Number(idMatch[1]);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const titleMatch = entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const contentMatch = entry.match(/<content[^>]*>([\s\S]*?)<\/content>/i);
+      const rawTitle = decodeXmlEntities((titleMatch?.[1] ?? '').trim());
+      const rawAuthor = decodeXmlEntities((contentMatch?.[1] ?? '').trim());
+      if (!rawTitle) continue;
+      books.push({
+        id,
+        title: rawTitle.slice(0, 140),
+        author: (rawAuthor || 'Public Domain Author').slice(0, 90),
+        subjects: [],
+        downloadCount: 0,
+        hasText: true,
+      });
+      if (books.length >= 18) break;
+    }
+    return books;
+  }
+
   app.get('/api/books/search', async (req: Request, res: Response) => {
     const q = String(req.query.q ?? '').trim().slice(0, 80);
-    const topic = String(req.query.topic ?? '').trim().slice(0, 40);
-    const params = new URLSearchParams();
-    if (q) params.set('search', q);
-    if (topic) params.set('topic', topic);
+    if (!q) {
+      res.json({books: []});
+      return;
+    }
 
     try {
-      const upstream = await fetch(`https://gutendex.com/books?${params.toString()}`, {
-        headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.app)'},
+      const opdsUrl = `https://www.gutenberg.org/ebooks/search.opds/?query=${encodeURIComponent(q)}`;
+      const upstream = await fetch(opdsUrl, {
+        headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
         signal: AbortSignal.timeout(8000),
       });
       if (!upstream.ok) {
-        res.status(502).json({error: 'Unable to reach public-domain book catalog right now.'});
+        res.status(502).json({error: 'Unable to reach Project Gutenberg search right now.'});
         return;
       }
-      const data = (await upstream.json()) as {results?: Array<Record<string, any>>};
-      const results = Array.isArray(data.results) ? data.results : [];
-      const books = results.slice(0, 16).map((b) => {
-        const authors = Array.isArray(b.authors)
-          ? b.authors.map((a: any) => String(a?.name ?? '')).filter(Boolean).join(', ')
-          : 'Public Domain Author';
-        const formats = (b.formats && typeof b.formats === 'object' ? b.formats : {}) as Record<string, string>;
-        const readableUrl =
-          formats['text/plain; charset=utf-8'] ||
-          formats['text/plain; charset=us-ascii'] ||
-          formats['text/plain'] ||
-          null;
-        return {
-          id: Number(b.id),
-          title: String(b.title ?? 'Untitled Book').slice(0, 140),
-          author: (authors || 'Unknown Author').slice(0, 90),
-          subjects: Array.isArray(b.subjects)
-            ? b.subjects.slice(0, 3).map((s: unknown) => String(s).slice(0, 60))
-            : [],
-          downloadCount: Number(b.download_count ?? 0),
-          hasText: Boolean(readableUrl),
-        };
-      });
+      const xml = await upstream.text();
+      const books = parseGutenbergOpdsBooks(xml);
       res.json({books});
     } catch {
-      res.status(502).json({error: 'Public-domain catalog request timed out.'});
+      res.status(502).json({error: 'Project Gutenberg search timed out. Try again in a moment.'});
     }
   });
 
@@ -1866,71 +1890,53 @@ async function startServer() {
 
     let cached = bookTextCache.get(bookId);
     if (!cached) {
-      try {
-        const metaRes = await fetch(`https://gutendex.com/books/${bookId}`, {
-          headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.app)'},
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!metaRes.ok) {
-          res.status(metaRes.status === 404 ? 404 : 502).json({
-            error: 'Book metadata unavailable in public catalog.',
+      const directCandidates = [
+        `https://www.gutenberg.org/cache/epub/${bookId}/pg${bookId}.txt`,
+        `https://www.gutenberg.org/files/${bookId}/${bookId}-0.txt`,
+        `https://www.gutenberg.org/ebooks/${bookId}.txt.utf-8`,
+        `https://www.gutenberg.org/files/${bookId}/${bookId}.txt`,
+      ];
+
+      let loadedText = '';
+      let meta = {title: `Public Domain Book #${bookId}`, author: 'Public Domain Author'};
+      let sourceUrl = `https://www.gutenberg.org/ebooks/${bookId}`;
+
+      for (const candidateUrl of directCandidates) {
+        try {
+          const textRes = await fetch(candidateUrl, {
+            headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
+            signal: AbortSignal.timeout(10000),
           });
-          return;
-        }
-        const meta = (await metaRes.json()) as Record<string, any>;
-        const formats = (meta.formats && typeof meta.formats === 'object' ? meta.formats : {}) as Record<string, string>;
-        const candidates = [
-          formats['text/plain; charset=utf-8'],
-          formats['text/plain; charset=us-ascii'],
-          formats['text/plain'],
-          `https://www.gutenberg.org/cache/epub/${bookId}/pg${bookId}.txt`,
-        ].filter((u): u is string => typeof u === 'string' && isSafeGutenbergUrl(u));
-
-        let loadedText = '';
-        let sourceUrl = `https://www.gutenberg.org/ebooks/${bookId}`;
-        for (const candidateUrl of candidates) {
-          try {
-            const textRes = await fetch(candidateUrl, {
-              headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.app)'},
-              signal: AbortSignal.timeout(8000),
-            });
-            if (textRes.ok) {
-              const rawText = await textRes.text();
-              if (rawText.length > 200) {
-                loadedText = cleanGutenbergText(rawText);
-                sourceUrl = candidateUrl;
-                break;
-              }
+          if (textRes.ok) {
+            const rawText = await textRes.text();
+            if (rawText.length > 200) {
+              meta = extractGutenbergHeader(rawText, bookId);
+              loadedText = cleanGutenbergText(rawText);
+              sourceUrl = `https://www.gutenberg.org/ebooks/${bookId}`;
+              break;
             }
-          } catch {
-            // Try next safe format URL
           }
+        } catch {
+          // Try next Project Gutenberg mirror path
         }
+      }
 
-        if (!loadedText) {
-          res.status(404).json({error: 'Full plain text unavailable for this edition.'});
-          return;
-        }
-
-        const authors = Array.isArray(meta.authors)
-          ? meta.authors.map((a: any) => String(a?.name ?? '')).filter(Boolean).join(', ')
-          : 'Public Domain Author';
-
-        cached = {
-          title: String(meta.title ?? `Book #${bookId}`).slice(0, 140),
-          author: (authors || 'Public Domain Author').slice(0, 90),
-          text: loadedText,
-          sourceUrl,
-        };
-        if (bookTextCache.size >= 30) {
-          const oldest = bookTextCache.keys().next().value;
-          if (oldest !== undefined) bookTextCache.delete(oldest);
-        }
-        bookTextCache.set(bookId, cached);
-      } catch {
-        res.status(502).json({error: 'Timed out loading public-domain book text.'});
+      if (!loadedText) {
+        res.status(404).json({error: 'Full plain text unavailable for this edition.'});
         return;
       }
+
+      cached = {
+        title: meta.title,
+        author: meta.author,
+        text: loadedText,
+        sourceUrl,
+      };
+      if (bookTextCache.size >= 30) {
+        const oldest = bookTextCache.keys().next().value;
+        if (oldest !== undefined) bookTextCache.delete(oldest);
+      }
+      bookTextCache.set(bookId, cached);
     }
 
     const totalPages = Math.max(1, Math.ceil(cached.text.length / BOOK_PAGE_SIZE));
@@ -1945,7 +1951,7 @@ async function startServer() {
       page,
       totalPages,
       text: excerpt,
-      sourceUrl: `https://www.gutenberg.org/ebooks/${bookId}`,
+      sourceUrl: cached.sourceUrl,
     });
   });
 

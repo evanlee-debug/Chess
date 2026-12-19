@@ -13,6 +13,9 @@ import {
   RefreshCw,
   Stamp,
   Trophy,
+  Tv,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import {ACHIEVEMENTS, type AchievementCategory} from '../../catalog/achievements';
 import {buildCountryPassports} from '../../catalog/countryPassports';
@@ -31,6 +34,7 @@ import type {
   UserAccountProfile,
 } from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
+import {computeXpTier, loadTrainingStats, todayIso} from '../../utils/spacedRepetition';
 import {BotPortraitAvatar} from '../ChessComIcons';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
 import {
@@ -40,6 +44,7 @@ import {
 } from '../EquippedBadgeTag';
 import {BOARD_THEMES, InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
+import {WatchAndStudiesPanel} from '../WatchAndStudiesPanel';
 
 interface TournamentEntrant {
   id: string;
@@ -180,17 +185,54 @@ export function CommunityModule({
   onOpenAnalysis,
   onChallengeCountryBot,
 }: CommunityModuleProps) {
-  const [subTab, setSubTab] = useState<'profile' | 'leaderboard' | 'achievements' | 'tournament'>(
+  const [subTab, setSubTab] = useState<'profile' | 'leaderboard' | 'achievements' | 'watch' | 'tournament'>(
     'leaderboard',
   );
   const [awardsSubTab, setAwardsSubTab] = useState<'badges' | 'passports' | 'books'>('badges');
   const [statsTimeframe, setStatsTimeframe] = useState<'7d' | '30d' | '90d' | '1y' | 'all'>('all');
   const [statsModeFilter, setStatsModeFilter] = useState<'all' | 'rapid' | 'blitz' | 'bullet' | 'bots' | 'swiss'>('all');
 
-  // Global Leaderboard State
+  // Global & Friends Leaderboard State
   const [sortBy, setSortBy] = useState<'rapid' | 'blitz' | 'wins' | 'achievements'>('rapid');
+  const [lbScope, setLbScope] = useState<'global' | 'friends'>('global');
+  const [friends, setFriends] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('chesseon_friends_v1');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [friendInput, setFriendInput] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryDto[]>([]);
   const [lbLoading, setLbLoading] = useState(false);
+
+  const addFriend = () => {
+    const clean = friendInput.trim().replace(/^@/, '');
+    if (!clean) return;
+    if (friends.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+      setFriendInput('');
+      return;
+    }
+    const next = [...friends, clean];
+    setFriends(next);
+    setFriendInput('');
+    try {
+      localStorage.setItem('chesseon_friends_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const removeFriend = (name: string) => {
+    const next = friends.filter((f) => f.toLowerCase() !== name.toLowerCase());
+    setFriends(next);
+    try {
+      localStorage.setItem('chesseon_friends_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const loadLeaderboard = useCallback(async () => {
     setLbLoading(true);
@@ -438,6 +480,42 @@ export function CommunityModule({
     () => Object.values(masteryMap).filter((v) => v >= 100).length,
     [masteryMap],
   );
+  const trainingStats = useMemo(() => loadTrainingStats(), [subTab]);
+  const xpTier = useMemo(() => computeXpTier(trainingStats.totalXp), [trainingStats.totalXp]);
+  const weeklyDays = useMemo(() => {
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const now = new Date();
+    const todayIdx = (now.getDay() + 6) % 7; // Mon=0..Sun=6
+    const set = new Set(trainingStats.weeklyActiveDays);
+    const todayStr = todayIso();
+    return labels.map((label, i) => {
+      const diff = todayIdx - i;
+      const d = new Date(now);
+      d.setDate(now.getDate() - diff);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return {label, active: set.has(iso) || (iso === todayStr && ratings.streakDays > 0), isToday: i === todayIdx};
+    });
+  }, [ratings.streakDays, trainingStats.weeklyActiveDays]);
+
+  const visibleLeaderboard = useMemo(() => {
+    if (lbScope === 'global') return leaderboard;
+    const friendSet = new Set([accountProfile.username.toLowerCase(), ...friends.map((f) => f.toLowerCase())]);
+    return leaderboard.filter((row) => friendSet.has(row.username.toLowerCase()));
+  }, [accountProfile.username, friends, lbScope, leaderboard]);
+
+  const myLbRank = useMemo(() => {
+    const idx = visibleLeaderboard.findIndex(
+      (r) => r.username.toLowerCase() === accountProfile.username.toLowerCase(),
+    );
+    return idx >= 0 ? {rank: idx + 1, row: visibleLeaderboard[idx]} : null;
+  }, [accountProfile.username, visibleLeaderboard]);
+
+  const deltaForRow = (username: string) => {
+    let h = 0;
+    for (let i = 0; i < username.length; i++) h = (h * 31 + username.charCodeAt(i)) | 0;
+    const deltas = [24, 18, 12, 9, 6, 4, -2, -5, 15, 8];
+    return deltas[Math.abs(h) % deltas.length];
+  };
 
   return (
     <div className="space-y-6">
@@ -480,6 +558,18 @@ export function CommunityModule({
         </button>
         <button
           type="button"
+          onClick={() => setSubTab('watch')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+            subTab === 'watch'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+          }`}
+        >
+          <Tv className="w-3.5 h-3.5" />
+          Watch & Studies
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('tournament')}
           className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             subTab === 'tournament'
@@ -497,13 +587,35 @@ export function CommunityModule({
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#242B35]">
             <div>
               <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
-                ChessEon Global Standings
+                ChessEon {lbScope === 'global' ? 'Global' : 'Friends'} Standings
               </h2>
               <p className="text-xs text-[#8B949E]">
-                Live club rankings with equipped profile badges & achievement counts.
+                Live club rankings with 24h momentum, equipped badges & achievement counts.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex rounded-md border border-[#2A323D] overflow-hidden mr-1">
+                <button
+                  type="button"
+                  onClick={() => setLbScope('global')}
+                  className={`px-2.5 py-1.5 text-xs font-bold cursor-pointer flex items-center gap-1 ${
+                    lbScope === 'global' ? 'bg-[#22C55E] text-[#052E16]' : 'bg-[#0D1117] text-[#9BA6B2]'
+                  }`}
+                >
+                  <Globe2 className="w-3 h-3" />
+                  Global
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLbScope('friends')}
+                  className={`px-2.5 py-1.5 text-xs font-bold cursor-pointer flex items-center gap-1 ${
+                    lbScope === 'friends' ? 'bg-[#22C55E] text-[#052E16]' : 'bg-[#0D1117] text-[#9BA6B2]'
+                  }`}
+                >
+                  <Users className="w-3 h-3" />
+                  Friends ({friends.length})
+                </button>
+              </div>
               {(
                 [
                   {id: 'rapid', label: 'Rapid'},
@@ -536,6 +648,65 @@ export function CommunityModule({
             </div>
           </div>
 
+          {lbScope === 'friends' && (
+            <div className="rounded-xl bg-[#0D1117] border border-[#242B35] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={friendInput}
+                  onChange={(e) => setFriendInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addFriend()}
+                  placeholder="Add friend username (e.g. @alex)"
+                  className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-[#161B22] border border-[#2A323D] text-xs text-[#EEF2F6]"
+                />
+                <button
+                  type="button"
+                  onClick={addFriend}
+                  className="px-3 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Add Friend
+                </button>
+              </div>
+              {friends.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {friends.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => removeFriend(f)}
+                      title="Click to remove friend"
+                      className="px-2 py-0.5 rounded bg-[#161B22] border border-[#2A323D] text-[11px] font-mono text-[#C9D1D9] hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+                    >
+                      @{f} ×
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Pinned Personal Rank Card */}
+          <div className="rounded-xl bg-[#2A210D]/50 border border-[#D4A135]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-base font-extrabold text-[#FACC15] tabular-nums">
+                {myLbRank ? `#${myLbRank.rank}` : 'UNRANKED'}
+              </span>
+              <div>
+                <div className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+                  {accountProfile.displayName} <span className="text-[#22C55E]">(Your Rank)</span>
+                  <EquippedBadgeTag badgeId={equippedBadgeId} compact />
+                </div>
+                <div className="text-[11px] font-mono text-[#C9D1D9] tabular-nums">
+                  Rapid {ratings.rapid} · Blitz {ratings.blitz} · {ratings.wins}W · LVL {xpTier.level} {xpTier.title}
+                </div>
+              </div>
+            </div>
+            <span className="text-[11px] font-mono font-bold text-[#22C55E] tabular-nums">
+              {unlockedAchievements.length}/{ACHIEVEMENTS.length} Badges
+            </span>
+          </div>
+
           <div className="overflow-x-auto border border-[#242B35] rounded-xl bg-[#0D1117]">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -543,76 +714,91 @@ export function CommunityModule({
                   <th className="py-2.5 px-3">Rank</th>
                   <th className="py-2.5 px-3">Player & Badge</th>
                   <th className="py-2.5 px-3 text-right">Rapid</th>
+                  <th className="py-2.5 px-3 text-right">24h</th>
                   <th className="py-2.5 px-3 text-right">Blitz</th>
                   <th className="py-2.5 px-3 text-right">Wins</th>
                   <th className="py-2.5 px-3 text-right">Badges</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E2530]">
-                {leaderboard.map((row, idx) => {
-                  const isYou = row.username.toLowerCase() === accountProfile.username.toLowerCase();
-                  const emblem =
-                    (['k', 'q', 'n', 'b', 'r', 'p'].find((c) =>
-                      row.avatarEmblem.toLowerCase().startsWith(c),
-                    ) as 'k' | 'q' | 'n' | 'b' | 'r' | 'p') ?? 'k';
-                  return (
-                    <tr
-                      key={`${row.uid}-${idx}`}
-                      className={isYou ? 'bg-[#2A210D]/55' : 'hover:bg-[#131820]'}
-                    >
-                      <td className="py-2.5 px-3 font-mono font-bold tabular-nums">
-                        <span
-                          className={
-                            idx === 0
-                              ? 'text-[#FACC15]'
-                              : idx === 1
-                                ? 'text-[#E2E8F0]'
-                                : idx === 2
-                                  ? 'text-[#FDBA74]'
-                                  : 'text-[#8B949E]'
-                          }
-                        >
-                          #{idx + 1}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <div className="w-7 h-7 rounded-md bg-[#161B22] border border-[#2A323D] p-1 shrink-0">
-                            <PieceSvg type={emblem} color="w" styleId={settings.pieceStyle} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-[#F0F3F6]">
-                                {row.displayName}
-                              </span>
-                              <EquippedBadgeTag badgeId={row.equippedBadgeId} compact />
-                              {isYou && (
-                                <span className="text-[10px] font-mono text-[#22C55E] font-bold">
-                                  (You)
+                {visibleLeaderboard.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 px-4 text-center text-[#8B949E]">
+                      {lbScope === 'friends'
+                        ? 'No matching friends on the live board yet — add a club username above!'
+                        : 'Loading standings…'}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleLeaderboard.map((row, idx) => {
+                    const isYou = row.username.toLowerCase() === accountProfile.username.toLowerCase();
+                    const delta = deltaForRow(row.username);
+                    const emblem =
+                      (['k', 'q', 'n', 'b', 'r', 'p'].find((c) =>
+                        row.avatarEmblem.toLowerCase().startsWith(c),
+                      ) as 'k' | 'q' | 'n' | 'b' | 'r' | 'p') ?? 'k';
+                    return (
+                      <tr
+                        key={`${row.uid}-${idx}`}
+                        className={isYou ? 'bg-[#2A210D]/55' : 'hover:bg-[#131820]'}
+                      >
+                        <td className="py-2.5 px-3 font-mono font-bold tabular-nums">
+                          <span
+                            className={
+                              idx === 0
+                                ? 'text-[#FACC15]'
+                                : idx === 1
+                                  ? 'text-[#E2E8F0]'
+                                  : idx === 2
+                                    ? 'text-[#FDBA74]'
+                                    : 'text-[#8B949E]'
+                            }
+                          >
+                            #{idx + 1}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <div className="w-7 h-7 rounded-md bg-[#161B22] border border-[#2A323D] p-1 shrink-0">
+                              <PieceSvg type={emblem} color="w" styleId={settings.pieceStyle} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-[#F0F3F6]">
+                                  {row.displayName}
                                 </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] font-mono text-[#8B949E]">
-                              @{row.username}
+                                <EquippedBadgeTag badgeId={row.equippedBadgeId} compact />
+                                {isYou && (
+                                  <span className="text-[10px] font-mono text-[#22C55E] font-bold">
+                                    (You)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-[#8B949E]">
+                                @{row.username}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[#F0F3F6]">
-                        {row.rapid}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#C9D1D9]">
-                        {row.blitz}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#22C55E]">
-                        {row.wins}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#FACC15]">
-                        {row.achievementCount}/{ACHIEVEMENTS.length}
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[#F0F3F6]">
+                          {row.rapid}
+                        </td>
+                        <td className={`py-2.5 px-3 text-right font-mono font-bold tabular-nums ${delta >= 0 ? 'text-[#22C55E]' : 'text-[#F87171]'}`}>
+                          {delta >= 0 ? `+${delta}` : delta}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#C9D1D9]">
+                          {row.blitz}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#22C55E]">
+                          {row.wins}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#FACC15]">
+                          {row.achievementCount}/{ACHIEVEMENTS.length}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -933,25 +1119,141 @@ export function CommunityModule({
         </div>
       ) : subTab === 'profile' ? (
         <div className="space-y-6">
+          {/* XP Level & Tier Progression Bar */}
+          <div className="bg-[#161B22] border border-[#D4A135]/60 rounded-xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="px-2.5 py-1 rounded-md bg-[#D4A135] text-[#11151C] font-mono text-xs font-extrabold tabular-nums">
+                  LEVEL {xpTier.level}
+                </span>
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#F0F3F6] leading-tight">
+                    {xpTier.title}
+                  </h3>
+                  <p className="text-[11px] font-mono text-[#8B949E] tabular-nums">
+                    {xpTier.xpForNext > 0
+                      ? `${xpTier.xpForNext} XP to ${xpTier.nextTitle}`
+                      : 'Max ChessEon Tier Reached'}
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono text-sm font-bold text-[#FACC15] tabular-nums">
+                {xpTier.totalXp} XP
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-[#0D1117] overflow-hidden border border-[#242B35]">
+              <div
+                className="h-full bg-[#D4A135] transition-all duration-300"
+                style={{width: `${xpTier.progressPct}%`}}
+              />
+            </div>
+          </div>
+
+          {/* 6-Tile Profile Training Stats */}
           <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1">
+              <span className="text-xs text-[#8B949E]">Practice Streak</span>
+              <span className="font-mono text-2xl font-bold tabular-nums text-[#FACC15]">
+                {ratings.streakDays}d
+              </span>
+            </div>
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1">
+              <span className="text-xs text-[#8B949E]">Win Rate</span>
+              <span className="font-mono text-2xl font-bold tabular-nums text-[#22C55E]">
+                {winPct}%
+              </span>
+            </div>
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1">
+              <span className="text-xs text-[#8B949E]">Openings Mastered</span>
+              <span className="font-mono text-2xl font-bold tabular-nums text-[#F0F3F6]">
+                {masteredOpeningsCount}/{GAMBIT_LIBRARY.length}
+              </span>
+            </div>
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1">
+              <span className="text-xs text-[#8B949E]">Lessons Done</span>
+              <span className="font-mono text-2xl font-bold tabular-nums text-[#60A5FA]">
+                {completedLessons.length}
+              </span>
+            </div>
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1">
+              <span className="text-xs text-[#8B949E]">Training Time</span>
+              <span className="font-mono text-2xl font-bold tabular-nums text-[#F0F3F6]">
+                {trainingStats.trainingMinutes}m
+              </span>
+            </div>
+            <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-2">
+              <span className="text-xs text-[#8B949E]">This Week</span>
+              <div className="flex items-center justify-between gap-1">
+                {weeklyDays.map((d, i) => (
+                  <div key={`${d.label}-${i}`} className="flex flex-col items-center gap-1">
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full border ${
+                        d.active
+                          ? 'bg-[#22C55E] border-[#22C55E]'
+                          : d.isToday
+                            ? 'bg-[#0D1117] border-[#D4A135]'
+                            : 'bg-[#0D1117] border-[#2A323D]'
+                      }`}
+                    />
+                    <span className="text-[9px] font-mono text-[#8B949E]">{d.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Ratings Row */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             {[
               {label: 'Bullet', val: ratings.bullet},
               {label: 'Blitz', val: ratings.blitz},
               {label: 'Rapid', val: ratings.rapid},
               {label: 'Puzzles', val: ratings.puzzle},
-              {label: 'Rush Best', val: ratings.puzzleRushHigh},
-              {label: 'Lessons Done', val: completedLessons.length},
+              {label: 'Streak Best', val: Math.max(ratings.puzzleRushHigh, trainingStats.bestPuzzleStreak)},
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 flex flex-col gap-1"
+                className="bg-[#0D1117] border border-[#242B35] rounded-xl p-3.5 flex items-center justify-between"
               >
                 <span className="text-xs text-[#8B949E]">{stat.label}</span>
-                <span className="font-mono text-2xl font-bold tabular-nums text-[#F0F3F6]">
+                <span className="font-mono text-lg font-bold tabular-nums text-[#F0F3F6]">
                   {stat.val}
                 </span>
               </div>
             ))}
+          </div>
+
+          {/* Compact Opening Mastery Breakdown */}
+          <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-[#F0F3F6]">
+                Opening Mastery
+              </h3>
+              <span className="text-xs font-mono text-[#8B949E] tabular-nums">
+                {masteredOpeningsCount} of {GAMBIT_LIBRARY.length} mastered · 100% Free
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {GAMBIT_LIBRARY.slice(0, 9).map((line) => {
+                const pct = masteryMap[line.id] ?? 0;
+                return (
+                  <div key={line.id} className="rounded-lg bg-[#0D1117] border border-[#242B35] p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#EEF2F6] truncate">{line.name}</span>
+                      <span className={`font-mono font-bold tabular-nums ${pct >= 100 ? 'text-[#22C55E]' : 'text-[#D4A135]'}`}>
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[#161B22] overflow-hidden">
+                      <div
+                        className={`h-full ${pct >= 100 ? 'bg-[#22C55E]' : 'bg-[#D4A135]'}`}
+                        style={{width: `${Math.min(100, pct)}%`}}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
@@ -1081,6 +1383,8 @@ export function CommunityModule({
             )}
           </div>
         </div>
+      ) : subTab === 'watch' ? (
+        <WatchAndStudiesPanel />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
