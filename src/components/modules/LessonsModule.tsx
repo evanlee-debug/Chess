@@ -15,7 +15,7 @@ import {
   Timer,
   Unlock,
 } from 'lucide-react';
-import {CHESS_LESSONS, TACTIC_PATTERNS_20, type TacticPatternLesson} from '../../data/lessons';
+import {CHESS_LESSONS, TACTIC_PATTERNS_20, type TacticPatternLesson} from '../../catalog/lessons';
 import type {BoardArrow, ChessLesson, ChessSettings} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';

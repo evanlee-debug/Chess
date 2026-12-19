@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {BookOpen, RefreshCw} from 'lucide-react';
-import {getRandomChurchQuote, type ChurchQuote} from '../data/churchQuotes';
+import {getRandomChurchQuote, type ChurchQuote} from '../catalog/churchQuotes';
 import type {ReligionId} from '../types/chess';
 import {getReligionBrand} from '../utils/religionBrand';
 

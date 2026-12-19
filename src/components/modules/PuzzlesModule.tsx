@@ -15,7 +15,7 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
-import {PUZZLE_BANK} from '../../data/puzzles';
+import {PUZZLE_BANK} from '../../catalog/puzzles';
 import type {BoardArrow, ChessPuzzle, ChessSettings, PuzzleTheme} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';

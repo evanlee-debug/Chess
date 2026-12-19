@@ -11,9 +11,9 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import {ACHIEVEMENT_MAP} from './data/achievements';
-import {buildCountryPassports, countryCodeToFlag} from './data/countryPassports';
-import {CHESS_LESSONS} from './data/lessons';
+import {ACHIEVEMENT_MAP} from './catalog/achievements';
+import {buildCountryPassports, countryCodeToFlag} from './catalog/countryPassports';
+import {CHESS_LESSONS} from './catalog/lessons';
 import {AccountGate} from './components/AccountGate';
 import {OfflineIndicator, PWAInstallButton} from './components/AndroidInstallCard';
 import {ChessComBrandLogo, ChessComNavIcon} from './components/ChessComIcons';

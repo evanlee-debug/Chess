@@ -17,7 +17,7 @@ import {
   RELIGION_DAILY_READINGS,
   SCRIPTURE_PASSAGES_BY_RELIGION,
   type FreeLibraryBook,
-} from '../../data/readingLibrary';
+} from '../../catalog/readingLibrary';
 import type {ChessSettings, ReligionId} from '../../types/chess';
 import {getReligionBrand, RELIGION_OPTIONS} from '../../utils/religionBrand';
 

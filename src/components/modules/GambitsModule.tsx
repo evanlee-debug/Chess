@@ -12,7 +12,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import {GAMBIT_LIBRARY} from '../../data/gambits';
+import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import type {BoardArrow, ChessSettings, GambitLine, GambitMoveStep} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';

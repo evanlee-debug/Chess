@@ -19,7 +19,7 @@ import {
   type AchievementDefinition,
   type AchievementIconKey,
   type AchievementTier,
-} from '../data/achievements';
+} from '../catalog/achievements';
 
 export function AchievementGlyph({
   iconKey,

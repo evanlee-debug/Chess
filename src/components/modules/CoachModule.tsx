@@ -15,12 +15,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import {PRESET_BOTS} from '../../data/bots';
+import {PRESET_BOTS} from '../../catalog/bots';
 import {
   COACH_PLAYBOOKS,
   COACH_STYLE_CATEGORIES,
   type CoachStyleCategory,
-} from '../../data/coachPlaybooks';
+} from '../../catalog/coachPlaybooks';
 import {evaluateStatic, getEngineMove} from '../../engine/chessEngine';
 import type {ArchivedGame, BoardArrow, BotProfile, ChessSettings} from '../../types/chess';
 import {

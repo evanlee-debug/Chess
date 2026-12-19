@@ -23,8 +23,8 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import {PRESET_BOTS} from '../../data/bots';
-import {BOT_ART_ATTRIBUTIONS} from '../../data/portraitAssets';
+import {PRESET_BOTS} from '../../catalog/bots';
+import {BOT_ART_ATTRIBUTIONS} from '../../catalog/portraitAssets';
 import {evaluateStatic, getEngineMove} from '../../engine/chessEngine';
 import type {
   ArchivedGame,
@@ -61,7 +61,7 @@ import {
   speakBotLine,
   stopBotVoice,
 } from '../../utils/botVoice';
-import {countryCodeToFlag} from '../../data/countryPassports';
+import {countryCodeToFlag} from '../../catalog/countryPassports';
 import {detectBotWinAchievements, detectMoveAchievements} from '../../utils/achievementEngine';
 import {getReligionBrand, isBotVisibleForReligion, RELIGION_OPTIONS} from '../../utils/religionBrand';
 import {playChessSound} from '../../utils/sound';

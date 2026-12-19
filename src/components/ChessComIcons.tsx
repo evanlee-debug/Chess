@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {BOT_PORTRAIT_URLS, FOUNDER_MEME_PORTRAIT_IDS} from '../data/portraitAssets';
+import {BOT_PORTRAIT_URLS, FOUNDER_MEME_PORTRAIT_IDS} from '../catalog/portraitAssets';
 import type {BotProfile, NavModule, ReligionId, UiThemeId} from '../types/chess';
 import {getReligionBrand} from '../utils/religionBrand';
 

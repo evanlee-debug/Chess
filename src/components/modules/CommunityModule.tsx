@@ -14,9 +14,9 @@ import {
   Stamp,
   Trophy,
 } from 'lucide-react';
-import {ACHIEVEMENTS, type AchievementCategory} from '../../data/achievements';
-import {buildCountryPassports} from '../../data/countryPassports';
-import {GAMBIT_LIBRARY} from '../../data/gambits';
+import {ACHIEVEMENTS, type AchievementCategory} from '../../catalog/achievements';
+import {buildCountryPassports} from '../../catalog/countryPassports';
+import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import {getEngineMove} from '../../engine/chessEngine';
 import {
   fetchLeaderboard,

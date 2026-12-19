@@ -20,7 +20,7 @@ import {
   type ActiveCheckmateChallenge,
   type CheckmatePattern,
   type MatingPieceType,
-} from '../../data/checkmatePatterns';
+} from '../../catalog/checkmatePatterns';
 import {getEngineMove} from '../../engine/chessEngine';
 import type {BoardArrow, ChessSettings} from '../../types/chess';
 import {describeChessMove} from '../../utils/hintPolicy';

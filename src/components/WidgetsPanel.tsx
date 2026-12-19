@@ -12,10 +12,10 @@ import {
   Stamp,
   X,
 } from 'lucide-react';
-import {ACHIEVEMENTS} from '../data/achievements';
-import {buildCountryPassports} from '../data/countryPassports';
-import {PUZZLE_BANK} from '../data/puzzles';
-import {RELIGION_DAILY_READINGS} from '../data/readingLibrary';
+import {ACHIEVEMENTS} from '../catalog/achievements';
+import {buildCountryPassports} from '../catalog/countryPassports';
+import {PUZZLE_BANK} from '../catalog/puzzles';
+import {RELIGION_DAILY_READINGS} from '../catalog/readingLibrary';
 import type {ChessSettings, NavModule, PlayerRatings} from '../types/chess';
 import {getNotificationPermission, type PushPermissionState} from '../utils/notifications';
 import {getReligionBrand} from '../utils/religionBrand';
