@@ -1036,15 +1036,15 @@ export function BotsModule({
             </form>
           ) : (
             <>
-              {/* Chess.com-Style Spotlight Header ("Play Bots") */}
-              <div className="px-5 pt-4 pb-3 space-y-3 border-b border-[#242B35] bg-[#131820]/80 shrink-0">
+              {/* Spotlight Header ("Play Bots") */}
+              <div className="px-5 pt-4 pb-3.5 space-y-3 border-b border-[#242B35] bg-[#131820]/80 shrink-0">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-baseline gap-2.5">
                     <h2 className="font-display text-xl font-extrabold tracking-tight text-[#F0F3F6]">
                       Play Bots
                     </h2>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#FACC15] tabular-nums">
-                      <Trophy className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#D4A135] tabular-nums">
+                      <Trophy className="w-3 h-3" />
                       {visibleDefeatedCount}/{allBots.length} Beaten
                     </span>
                   </div>
@@ -1196,10 +1196,10 @@ export function BotsModule({
                     <button
                       type="button"
                       onClick={() => setTierFilter('All')}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                         tierFilter === 'All'
-                          ? 'bg-[#22C55E] text-[#052E16]'
-                          : 'bg-[#0D1117] border border-[#2A323D] text-[#9BA6B2]'
+                          ? 'bg-[#D4A135] text-[#11151C]'
+                          : 'bg-[#0D1117]/80 border border-[#242B35] text-[#9BA6B2] hover:text-[#F0F3F6]'
                       }`}
                     >
                       All ({allBots.length})

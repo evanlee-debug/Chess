@@ -520,26 +520,26 @@ export function CommunityModule({
   return (
     <div className="space-y-6">
       {/* Mode Tabs */}
-      <div className="flex flex-wrap items-center gap-2 bg-[#161B22] border border-[#2A323D] rounded-xl p-2 w-fit">
+      <div className="inline-flex flex-wrap items-center gap-1 bg-[#161B22] border border-[#242B35] rounded-xl p-1">
         <button
           type="button"
           onClick={() => setSubTab('leaderboard')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             subTab === 'leaderboard'
               ? 'bg-[#D4A135] text-[#11151C]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Crown className="w-3.5 h-3.5" />
-          Global Leaderboard
+          Leaderboard
         </button>
         <button
           type="button"
           onClick={() => setSubTab('achievements')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             subTab === 'achievements'
               ? 'bg-[#D4A135] text-[#11151C]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Medal className="w-3.5 h-3.5" />
@@ -548,10 +548,10 @@ export function CommunityModule({
         <button
           type="button"
           onClick={() => setSubTab('profile')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
             subTab === 'profile'
-              ? 'bg-[#22C55E] text-[#052E16]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           Stats & Archive
@@ -559,10 +559,10 @@ export function CommunityModule({
         <button
           type="button"
           onClick={() => setSubTab('watch')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             subTab === 'watch'
               ? 'bg-[#D4A135] text-[#11151C]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Tv className="w-3.5 h-3.5" />
@@ -571,10 +571,10 @@ export function CommunityModule({
         <button
           type="button"
           onClick={() => setSubTab('tournament')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             subTab === 'tournament'
-              ? 'bg-[#22C55E] text-[#052E16]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Trophy className="w-3.5 h-3.5" />

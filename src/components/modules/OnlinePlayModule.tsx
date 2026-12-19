@@ -798,27 +798,25 @@ export function OnlinePlayModule({
                     Live Arena Pairing
                   </h2>
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${
-                      wsStatus === 'connected'
-                        ? 'bg-[#12261C] border-[#22C55E]/50 text-[#86EFAC]'
-                        : 'bg-[#2A181A] border-[#EF4444]/50 text-[#FCA5A5]'
+                    className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold ${
+                      wsStatus === 'connected' ? 'text-[#22C55E]' : 'text-[#FCA5A5]'
                     }`}
                   >
                     {wsStatus === 'connected' ? (
                       <>
-                        <Wifi className="w-3 h-3" />
-                        Live WS
+                        <Wifi className="w-3.5 h-3.5" />
+                        Live
                       </>
                     ) : (
                       <>
-                        <WifiOff className="w-3 h-3" />
+                        <WifiOff className="w-3.5 h-3.5" />
                         {wsStatus === 'connecting' ? 'Connecting' : 'Offline'}
                       </>
                     )}
                   </span>
                 </div>
                 <p className="text-xs text-[#8B949E] mt-0.5">
-                  Real WebSocket matchmaking · Your {selectedTc.category} rating:{' '}
+                  Real-time matchmaking · {selectedTc.category} rating{' '}
                   <span className="font-mono text-[#D4A135] font-bold tabular-nums">
                     {currentPlayerRating}
                   </span>
@@ -854,13 +852,13 @@ export function OnlinePlayModule({
                     key={tc.id}
                     type="button"
                     onClick={() => setSelectedTc(tc)}
-                    className={`flex flex-col items-center justify-center py-3.5 px-3 rounded-lg border transition-colors cursor-pointer ${
+                    className={`flex flex-col items-center justify-center py-4 px-3 rounded-xl border hover:-translate-y-[1px] cursor-pointer ${
                       active
-                        ? 'bg-[#2A210D] border-[#D4A135] text-[#FEF3C7]'
-                        : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#444C56]'
+                        ? 'bg-[#2A210D] border-[#D4A135] text-[#FEF3C7] shadow-[inset_0_0_0_1px_rgba(212,161,53,0.3)]'
+                        : 'bg-[#0D1117]/80 border-[#242B35] text-[#C9D1D9] hover:border-[#444C56]'
                     }`}
                   >
-                    <span className="font-mono text-lg font-bold tabular-nums">{tc.label}</span>
+                    <span className="font-mono text-xl font-bold tabular-nums">{tc.label}</span>
                     <span className="text-[11px] text-[#8B949E] mt-0.5">{tc.category}</span>
                   </button>
                 );

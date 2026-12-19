@@ -427,6 +427,34 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
     return {width, height, points, linePath, areaPath};
   }, [analyzedMoves]);
 
+  // Keyboard navigation: Left/Right/Home/End step through reviewed moves
+  useEffect(() => {
+    if (viewMode !== 'review' || analyzedMoves.length === 0) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setRetryMode(false);
+        setPlyCursor((p) => Math.max(0, p - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setRetryMode(false);
+        setPlyCursor((p) => Math.min(analyzedMoves.length, p + 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setRetryMode(false);
+        setPlyCursor(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setRetryMode(false);
+        setPlyCursor(analyzedMoves.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [analyzedMoves.length, viewMode]);
+
   return (
     <div className="space-y-4">
       {/* Top Mode Bar: Game Review vs TikTok Chess Edit Studio */}
@@ -480,7 +508,7 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
             />
 
             {/* Navigation Controls */}
-            <div className="w-full max-w-[540px] flex items-center justify-between gap-2 bg-[#161B22] border border-[#2A323D] rounded-lg p-2">
+            <div className="w-full max-w-[540px] flex items-center justify-between gap-2 bg-[#161B22] border border-[#2A323D] rounded-xl px-2.5 py-2">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -488,8 +516,8 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                     setRetryMode(false);
                     setPlyCursor(0);
                   }}
-                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
-                  aria-label="First move"
+                  className="p-2 rounded-lg hover:bg-[#21262D] cursor-pointer"
+                  aria-label="First move (Home)"
                 >
                   <ChevronFirst className="w-4 h-4" />
                 </button>
@@ -499,8 +527,8 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                     setRetryMode(false);
                     setPlyCursor((p) => Math.max(0, p - 1));
                   }}
-                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
-                  aria-label="Previous move"
+                  className="p-2 rounded-lg hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Previous move (Left Arrow)"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -510,8 +538,8 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                     setRetryMode(false);
                     setPlyCursor((p) => Math.min(analyzedMoves.length, p + 1));
                   }}
-                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
-                  aria-label="Next move"
+                  className="p-2 rounded-lg hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Next move (Right Arrow)"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -521,11 +549,14 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                     setRetryMode(false);
                     setPlyCursor(analyzedMoves.length);
                   }}
-                  className="p-2 rounded hover:bg-[#21262D] cursor-pointer"
-                  aria-label="Last move"
+                  className="p-2 rounded-lg hover:bg-[#21262D] cursor-pointer"
+                  aria-label="Last move (End)"
                 >
                   <ChevronLast className="w-4 h-4" />
                 </button>
+                <span className="hidden sm:inline font-mono text-[10px] text-[#6E7681] ml-2">
+                  ← → keys
+                </span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -533,7 +564,7 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                   <button
                     type="button"
                     onClick={startRetryMistake}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#F59E0B] hover:bg-[#D97706] text-[#1F1202] text-xs font-bold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A135] hover:bg-[#E5B84B] text-[#11151C] text-xs font-bold cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Retry Mistake
@@ -544,7 +575,7 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
           </div>
 
           {/* Right: Chess.com Game Review Summary, Eval Graph & Lines */}
-          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
+          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-[#242B35] pb-3">
               <div>
                 <h2 className="font-display text-lg font-bold text-[#F0F3F6]">

@@ -210,14 +210,14 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
   return (
     <div className="space-y-5">
       {/* Top 3-Tool Navigation: Board Editor · Chess Clock · Scan a Board */}
-      <div className="flex flex-wrap items-center gap-2 bg-[#161B22] border border-[#2A323D] rounded-xl p-2 w-fit">
+      <div className="inline-flex flex-wrap items-center gap-1 bg-[#161B22] border border-[#242B35] rounded-xl p-1">
         <button
           type="button"
           onClick={() => setSandboxTab('editor')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
             sandboxTab === 'editor'
               ? 'bg-[#D4A135] text-[#11151C]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Grid className="w-3.5 h-3.5" />
@@ -226,10 +226,10 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
         <button
           type="button"
           onClick={() => setSandboxTab('clock')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
             sandboxTab === 'clock'
-              ? 'bg-[#22C55E] text-[#052E16]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              ? 'bg-[#D4A135] text-[#11151C]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
@@ -238,10 +238,10 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
         <button
           type="button"
           onClick={() => setSandboxTab('scan')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
             sandboxTab === 'scan'
               ? 'bg-[#D4A135] text-[#11151C]'
-              : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              : 'text-[#9BA6B2] hover:text-[#F0F3F6] hover:bg-[#21262D]/60'
           }`}
         >
           <Camera className="w-3.5 h-3.5" />

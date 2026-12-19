@@ -337,14 +337,14 @@ export function SettingsDrawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity"
+        className="fixed inset-0 bg-black/60 backdrop-blur-[3px] transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer Panel */}
       <aside
-        className="relative z-10 w-full max-w-md bg-[#161B22] border-l border-[#30363D] h-full flex flex-col text-[#EEF2F6]"
+        className="relative z-10 w-full max-w-md bg-[#161B22] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6]"
         aria-label="Board and gameplay settings"
       >
         <div className="px-5 pt-5 pb-3 border-b border-[#2A323D] space-y-3 shrink-0">

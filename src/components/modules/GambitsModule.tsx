@@ -615,15 +615,15 @@ export function GambitsModule({
   return (
     <div className="space-y-4">
       {/* Top Mode Switch: Repertoire Drills / Opening Explorer / Custom Line Builder */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#12141A] border border-[#252A34] rounded-xl px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#161B22] border border-[#242B35] rounded-2xl px-4 py-3">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[#0D1117]/70 p-1">
           <button
             type="button"
             onClick={() => setWorkspaceMode('drills')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
               workspaceMode === 'drills'
                 ? 'bg-[#D4A135] text-[#111318]'
-                : 'bg-[#191D26] text-[#9BA3B0] hover:text-[#F5F7FA]'
+                : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
             <BookMarked className="w-3.5 h-3.5" />
@@ -635,7 +635,7 @@ export function GambitsModule({
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
               workspaceMode === 'explorer'
                 ? 'bg-[#D4A135] text-[#111318]'
-                : 'bg-[#191D26] text-[#9BA3B0] hover:text-[#F5F7FA]'
+                : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
             <Compass className="w-3.5 h-3.5" />
@@ -652,7 +652,7 @@ export function GambitsModule({
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
               workspaceMode === 'builder'
                 ? 'bg-[#D4A135] text-[#111318]'
-                : 'bg-[#191D26] text-[#9BA3B0] hover:text-[#F5F7FA]'
+                : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
@@ -743,10 +743,10 @@ export function GambitsModule({
                       key={course.id}
                       type="button"
                       onClick={() => startDrill(targetLine)}
-                      className={`flex items-center gap-3 p-2.5 pr-4 rounded-full border text-left transition-all cursor-pointer ${
+                      className={`flex items-center gap-3 p-3 rounded-xl border text-left cursor-pointer hover:-translate-y-[1px] ${
                         isActive
-                          ? 'bg-[#211C11] border-[#D4A135] ring-1 ring-[#D4A135]/50'
-                          : 'bg-[#0D1117] border-[#2A323D] hover:border-[#4B5563]'
+                          ? 'bg-[#211C11] border-[#D4A135] shadow-[inset_0_0_0_1px_rgba(212,161,53,0.3)]'
+                          : 'bg-[#0D1117]/80 border-[#242B35] hover:border-[#4B5563]'
                       }`}
                     >
                       <PopularCourseBadge type={course.badgeType} />

@@ -523,9 +523,9 @@ export function PuzzlesModule({
       </div>
 
       {/* Right: Mode Controls & Status */}
-      <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
+      <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-2xl p-5 space-y-4">
         {/* 6-Mode Switcher */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-lg bg-[#0D1117] border border-[#242B35]">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-[#0D1117]/80 border border-[#242B35]">
           <button
             type="button"
             onClick={() => {
@@ -534,7 +534,7 @@ export function PuzzlesModule({
               setRushFinished(false);
               setVisionActive(false);
             }}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
               mode === 'rated' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
@@ -548,7 +548,7 @@ export function PuzzlesModule({
               setRushFinished(false);
               setVisionActive(false);
             }}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
               mode === 'journey' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
@@ -563,7 +563,7 @@ export function PuzzlesModule({
               setRushFinished(false);
               setVisionActive(false);
             }}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
               mode === 'daily' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
@@ -573,8 +573,8 @@ export function PuzzlesModule({
           <button
             type="button"
             onClick={startPuzzleRush}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-              mode === 'rush' ? 'bg-[#F59E0B] text-[#1F1202]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              mode === 'rush' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
@@ -589,8 +589,8 @@ export function PuzzlesModule({
               setRushActive(false);
               setVisionActive(false);
             }}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-              mode === 'streak' ? 'bg-[#22C55E] text-[#052E16]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              mode === 'streak' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
@@ -602,7 +602,7 @@ export function PuzzlesModule({
               setMode('vision');
               setRushActive(false);
             }}
-            className={`py-2 px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
               mode === 'vision' ? 'bg-[#D4A135] text-[#111318]' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
             }`}
           >
@@ -613,20 +613,20 @@ export function PuzzlesModule({
 
         {mode === 'vision' ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="p-3 rounded-lg bg-[#0D1117] border border-[#242B35] text-center">
+            <div className="grid grid-cols-3 divide-x divide-[#242B35] rounded-xl bg-[#0D1117]/80 border border-[#242B35] py-3">
+              <div className="px-2 text-center">
                 <div className="text-[11px] text-[#8B949E]">Time</div>
                 <div className="font-mono text-xl font-bold tabular-nums text-[#F0F3F6] mt-0.5">
                   {visionTimeSec}s
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-[#0D1117] border border-[#242B35] text-center">
+              <div className="px-2 text-center">
                 <div className="text-[11px] text-[#8B949E]">Hits</div>
                 <div className="font-mono text-xl font-bold tabular-nums text-[#22C55E] mt-0.5">
                   {visionScore}
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-[#0D1117] border border-[#242B35] text-center">
+              <div className="px-2 text-center">
                 <div className="text-[11px] text-[#8B949E]">Accuracy</div>
                 <div className="font-mono text-xl font-bold tabular-nums text-[#FACC15] mt-0.5">
                   {visionAttempts > 0 ? Math.round((visionScore / visionAttempts) * 100) : 100}%

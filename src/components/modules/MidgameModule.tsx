@@ -440,35 +440,37 @@ export function MidgameModule({
     return (
       <div className="space-y-6">
         {/* Hero Banner */}
-        <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 max-w-2xl">
-            <div className="flex items-center gap-2">
-              <Swords className="w-5 h-5 text-[#D4A135]" />
-              <h1 className="font-display text-2xl font-extrabold text-[#F0F3F6]">
-                Midgame Mode
-              </h1>
-              <span className="text-[11px] font-mono font-bold text-[#22C55E]">
-                100% Free
-              </span>
+        <div className="bg-[#161B22] border border-[#2A323D] rounded-2xl p-6 sm:p-7 flex flex-wrap items-center justify-between gap-5 relative overflow-hidden">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex items-center gap-2.5 text-xs font-mono text-[#D4A135]">
+              <Swords className="w-4 h-4 shrink-0" />
+              <span className="uppercase tracking-[0.12em] font-semibold">Midgame Arena</span>
+              <span className="text-[#444C56]" aria-hidden="true">·</span>
+              <span className="text-[#22C55E] font-semibold">16 Free Battles</span>
             </div>
-            <p className="text-sm text-[#9BA6B2]">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F0F3F6] leading-tight">
+              Midgame Mode
+            </h1>
+            <p className="text-sm text-[#9BA6B2] leading-relaxed">
               Skip memorized openings and jump straight into rich tactical and positional battles with Insta (+2 lead), Quick (10-move sudden death), Classic (3:00 blitz), or untimed plan study.
             </p>
           </div>
           <button
             type="button"
             onClick={launchRandomMidgame}
-            className="px-5 py-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-extrabold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            className="px-5 py-3 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-extrabold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Shuffle className="w-4 h-4" />
             Play Random Midgame
           </button>
         </div>
 
-        {/* Ruleset + Opponent + Color Controls */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-6 bg-[#161B22] border border-[#2A323D] rounded-xl p-4 space-y-3">
-            <div className="text-xs font-semibold text-[#9BA6B2]">1. Match Ruleset</div>
+        {/* Unified Setup Strip */}
+        <div className="bg-[#161B22] border border-[#2A323D] rounded-2xl grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#242B35]">
+          <div className="lg:col-span-6 p-4 sm:p-5 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8B949E]">
+              Ruleset
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {RULESET_META.map((r) => {
                 const active = ruleset === r.id;
@@ -477,10 +479,10 @@ export function MidgameModule({
                     key={r.id}
                     type="button"
                     onClick={() => setRuleset(r.id)}
-                    className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer ${
                       active
                         ? 'bg-[#2A210D] border-[#D4A135] text-[#F0F3F6]'
-                        : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#444C56]'
+                        : 'bg-[#0D1117]/70 border-[#242B35] text-[#C9D1D9] hover:border-[#444C56]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -494,8 +496,10 @@ export function MidgameModule({
             </div>
           </div>
 
-          <div className="lg:col-span-4 bg-[#161B22] border border-[#2A323D] rounded-xl p-4 space-y-3">
-            <div className="text-xs font-semibold text-[#9BA6B2]">2. Opponent</div>
+          <div className="lg:col-span-4 p-4 sm:p-5 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8B949E]">
+              Opponent Strength
+            </div>
             <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1.5">
               {(
                 [
@@ -513,7 +517,7 @@ export function MidgameModule({
                   className={`py-2 px-2.5 rounded-lg border text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
                     opponent === o.id
                       ? 'bg-[#22C55E] border-[#22C55E] text-[#052E16]'
-                      : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#444C56]'
+                      : 'bg-[#0D1117]/70 border-[#242B35] text-[#C9D1D9] hover:border-[#444C56]'
                   }`}
                 >
                   {o.id === 'local' ? <Users className="w-3 h-3" /> : <Cpu className="w-3 h-3" />}
@@ -523,8 +527,10 @@ export function MidgameModule({
             </div>
           </div>
 
-          <div className="lg:col-span-2 bg-[#161B22] border border-[#2A323D] rounded-xl p-4 space-y-3">
-            <div className="text-xs font-semibold text-[#9BA6B2]">3. Play As</div>
+          <div className="lg:col-span-2 p-4 sm:p-5 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8B949E]">
+              Play As
+            </div>
             <div className="grid grid-cols-3 lg:grid-cols-1 gap-1.5">
               {(['w', 'b', 'random'] as const).map((s) => (
                 <button
@@ -534,7 +540,7 @@ export function MidgameModule({
                   className={`py-1.5 px-2 rounded-lg border text-xs font-bold cursor-pointer ${
                     sidePref === s
                       ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
-                      : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9]'
+                      : 'bg-[#0D1117]/70 border-[#242B35] text-[#C9D1D9] hover:border-[#444C56]'
                   }`}
                 >
                   {s === 'w' ? 'White' : s === 'b' ? 'Black' : 'Random'}
@@ -545,17 +551,17 @@ export function MidgameModule({
         </div>
 
         {/* Category Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="inline-flex flex-wrap gap-1 rounded-xl bg-[#161B22] border border-[#242B35] p-1">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
                   categoryFilter === cat
-                    ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
-                    : 'bg-[#161B22] border-[#2A323D] text-[#9BA6B2] hover:text-[#F0F3F6]'
+                    ? 'bg-[#D4A135] text-[#11151C]'
+                    : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
                 }`}
               >
                 {cat}
@@ -572,7 +578,7 @@ export function MidgameModule({
           {filteredScenarios.map((sc) => (
             <div
               key={sc.id}
-              className="rounded-xl border border-[#2A323D] bg-[#161B22] hover:border-[#D4A135]/70 p-4 flex flex-col justify-between gap-3 transition-colors"
+              className="rounded-2xl border border-[#2A323D] bg-[#161B22] hover:border-[#D4A135]/70 hover:-translate-y-[1px] p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-default"
             >
               <div className="flex items-start gap-3">
                 <MiniFenBoard fen={sc.fen} />

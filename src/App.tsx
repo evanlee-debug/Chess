@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Menu,
   Puzzle,
+  Search,
   Settings,
   X,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {CHESS_LESSONS} from './catalog/lessons';
 import {AccountGate} from './components/AccountGate';
 import {OfflineIndicator, PWAInstallButton} from './components/AndroidInstallCard';
 import {ChessComBrandLogo, ChessComNavIcon} from './components/ChessComIcons';
+import {CommandPalette} from './components/CommandPalette';
 import {AchievementGlyph, EquippedBadgeTag} from './components/EquippedBadgeTag';
 import {PieceSvg} from './components/PieceSvg';
 import {SettingsDrawer} from './components/SettingsDrawer';
@@ -117,24 +119,29 @@ const ALL_THEME_CLASSES = [
   'dark',
 ] as const;
 
+type NavSection = 'Play' | 'Train' | 'Study' | 'Club';
+
+const NAV_SECTIONS: NavSection[] = ['Play', 'Train', 'Study', 'Club'];
+
 const NAV_ITEMS: Array<{
   id: NavModule;
   label: string;
+  section: NavSection;
 }> = [
-  {id: 'bots', label: 'Play Bots'},
-  {id: 'coach', label: 'Coaches'},
-  {id: 'online', label: 'Play Online'},
-  {id: 'midgame', label: 'Midgame Mode'},
-  {id: 'puzzles', label: 'Puzzles'},
-  {id: 'lessons', label: 'Learn'},
-  {id: 'gambits', label: 'Gambits & Openings'},
-  {id: 'checkmates', label: 'Checkmates'},
-  {id: 'reading', label: 'Daily Books'},
-  {id: 'variants', label: 'Variants'},
-  {id: 'otb', label: 'Pass & Play'},
-  {id: 'sandbox', label: 'Board Editor'},
-  {id: 'analysis', label: 'Analysis'},
-  {id: 'community', label: 'Ranks & Passports'},
+  {id: 'bots', label: 'Play Bots', section: 'Play'},
+  {id: 'coach', label: 'Coaches', section: 'Play'},
+  {id: 'online', label: 'Play Online', section: 'Play'},
+  {id: 'midgame', label: 'Midgame Mode', section: 'Play'},
+  {id: 'otb', label: 'Pass & Play', section: 'Play'},
+  {id: 'variants', label: 'Variants', section: 'Play'},
+  {id: 'puzzles', label: 'Puzzles', section: 'Train'},
+  {id: 'lessons', label: 'Learn', section: 'Train'},
+  {id: 'gambits', label: 'Gambits & Openings', section: 'Train'},
+  {id: 'checkmates', label: 'Checkmates', section: 'Train'},
+  {id: 'analysis', label: 'Analysis', section: 'Study'},
+  {id: 'sandbox', label: 'Board Editor', section: 'Study'},
+  {id: 'reading', label: 'Daily Books', section: 'Study'},
+  {id: 'community', label: 'Ranks & Passports', section: 'Club'},
 ];
 
 interface TopBarNotice {
@@ -195,6 +202,7 @@ export default function App() {
   const [stampedCountries, setStampedCountries] = useState<string[]>([]);
   const [targetBotId, setTargetBotId] = useState<string | null>(null);
   const [widgetsOpen, setWidgetsOpen] = useState(false);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => loadPushEnabled());
   const [topNotice, setTopNotice] = useState<TopBarNotice | null>(null);
   const [archive, setArchive] = useState<ArchivedGame[]>([]);
@@ -646,6 +654,17 @@ export default function App() {
     setActiveNav('bots');
   }, []);
 
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
   if (restoringSession && (!authToken || !accountProfile)) {
     return (
       <div className="min-h-dvh bg-[#0D1117] text-[#EEF2F6] flex items-center justify-center p-6">
@@ -688,40 +707,53 @@ export default function App() {
         </button>
       )}
       {/* Desktop Left Sidebar */}
-      <aside className={`${settings.zenMode ? 'hidden' : 'hidden lg:flex'} flex-col w-52 shrink-0 bg-[#131820] border-r border-[#242B35] py-4 px-3 justify-between`}>
-        <div className="space-y-5">
+      <aside className={`${settings.zenMode ? 'hidden' : 'hidden lg:flex'} lg:sticky lg:top-0 lg:h-dvh flex-col w-56 shrink-0 bg-[#131820] border-r border-[#242B35] py-4 px-3 justify-between gap-4`}>
+        <div className="flex flex-col min-h-0 flex-1 gap-4">
           {/* Brand Wordmark */}
-          <div className="px-2 pt-0.5">
+          <div className="px-2 pt-0.5 shrink-0">
             <ChessComBrandLogo uiTheme={settings.uiTheme} religion={settings.religion} />
           </div>
 
-          <nav className="space-y-0.5" aria-label="Main modules">
-            {resolvedNavItems.map((item) => {
-              const active = activeNav === item.id;
+          <nav className="flex-1 overflow-y-auto pr-0.5 space-y-4" aria-label="Main modules">
+            {NAV_SECTIONS.map((section) => {
+              const items = resolvedNavItems.filter((item) => item.section === section);
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveNav(item.id)}
-                  className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#21262D] text-[#F0F3F6] font-bold'
-                      : 'text-[#C9D1D9] hover:bg-[#1A2029] hover:text-[#F0F3F6] font-semibold'
-                  }`}
-                >
-                  <ChessComNavIcon id={item.id} className="w-6 h-6 shrink-0" />
-                  <span className="text-[13px] truncate">{item.label}</span>
-                </button>
+                <div key={section} className="space-y-1">
+                  <div className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6E7681]">
+                    {section}
+                  </div>
+                  <div className="space-y-0.5">
+                    {items.map((item) => {
+                      const active = activeNav === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveNav(item.id)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-[#21262D] text-[#F0F3F6] font-bold shadow-[inset_0_0_0_1px_rgba(212,161,53,0.28)]'
+                              : 'text-[#C9D1D9] hover:bg-[#1A2029] hover:text-[#F0F3F6] font-medium'
+                          }`}
+                        >
+                          <ChessComNavIcon id={item.id} className="w-5 h-5 shrink-0" />
+                          <span className="text-[13px] truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </nav>
         </div>
 
         {/* Bottom Compact Account & Install Card */}
-        <div className="space-y-2">
-          <div className="p-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] space-y-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-md bg-[#21262D] border border-[#30363D] flex items-center justify-center shrink-0">
+        <div className="space-y-2 shrink-0 pt-2 border-t border-[#242B35]">
+          <div className="px-2 py-2 rounded-lg bg-[#0D1117]/80 space-y-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#21262D] flex items-center justify-center shrink-0">
                 <PieceSvg
                   type={emblemPiece}
                   color="w"
@@ -729,34 +761,27 @@ export default function App() {
                   className="w-5 h-5"
                 />
               </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#F0F3F6] truncate">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-[#F0F3F6] truncate leading-tight">
                   {accountProfile.displayName}
                 </div>
                 <div className="text-[10px] text-[#8B949E] truncate">
                   @{accountProfile.username}
                 </div>
-                {equippedBadgeId && (
-                  <div className="mt-1">
-                    <EquippedBadgeTag badgeId={equippedBadgeId} compact />
-                  </div>
-                )}
               </div>
             </div>
+            {equippedBadgeId && (
+              <div className="pl-0.5">
+                <EquippedBadgeTag badgeId={equippedBadgeId} compact />
+              </div>
+            )}
 
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-[#242B35]">
-              <span className="font-semibold text-[#C9D1D9]">Blitz</span>
-              <span className="font-mono font-bold tabular-nums text-[#22C55E]">
-                {ratings.blitz}
+            <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-[#242B35]/80 font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1 text-[#22C55E] font-bold">
+                {ratings.blitz} <span className="font-sans font-medium text-[#8B949E]">Blitz</span>
               </span>
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-[#8B949E]">
-              <span className="inline-flex items-center gap-1 text-[#FACC15]">
-                <Flame className="w-3.5 h-3.5" />
-                {ratings.streakDays}d
-              </span>
-              <span className="font-mono tabular-nums">
-                {ratings.wins}W-{ratings.losses}L
+              <span className="text-[#8B949E]">
+                {ratings.wins}W·{ratings.losses}L
               </span>
             </div>
           </div>
@@ -766,9 +791,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md bg-[#21262D] hover:bg-[#30363D] text-xs font-semibold text-[#C9D1D9] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg bg-[#21262D] hover:bg-[#30363D] text-xs font-semibold text-[#C9D1D9] hover:text-[#F0F3F6] cursor-pointer"
           >
-            <Settings className="w-4 h-4 text-[#8B949E]" />
+            <Settings className="w-3.5 h-3.5 text-[#8B949E]" />
             <span>Settings</span>
           </button>
         </div>
@@ -794,26 +819,39 @@ export default function App() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <nav className="space-y-1">
-                {resolvedNavItems.map((item) => {
-                  const active = activeNav === item.id;
+              <nav className="space-y-4">
+                {NAV_SECTIONS.map((section) => {
+                  const items = resolvedNavItems.filter((item) => item.section === section);
                   return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveNav(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-left cursor-pointer ${
-                        active
-                          ? 'bg-[#21262D] text-[#F0F3F6] font-bold'
-                          : 'text-[#C9D1D9] hover:bg-[#1A2029]'
-                      }`}
-                    >
-                      <ChessComNavIcon id={item.id} className="w-5 h-5 shrink-0" />
-                      <span className="text-xs font-semibold">{item.label}</span>
-                    </button>
+                    <div key={section} className="space-y-1">
+                      <div className="px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6E7681]">
+                        {section}
+                      </div>
+                      <div className="space-y-0.5">
+                        {items.map((item) => {
+                          const active = activeNav === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveNav(item.id);
+                                setMobileMenuOpen(false);
+                              }}
+                              aria-current={active ? 'page' : undefined}
+                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left cursor-pointer ${
+                                active
+                                  ? 'bg-[#21262D] text-[#F0F3F6] font-bold shadow-[inset_0_0_0_1px_rgba(212,161,53,0.28)]'
+                                  : 'text-[#C9D1D9] hover:bg-[#1A2029]'
+                              }`}
+                            >
+                              <ChessComNavIcon id={item.id} className="w-5 h-5 shrink-0" />
+                              <span className="text-xs font-semibold">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   );
                 })}
               </nav>
@@ -862,12 +900,12 @@ export default function App() {
           </div>
         </header>
 
-        {/* Top Hovering "Little Bar" (Replaces bottom-corner popups; stays visible above the board) */}
-        <div className="sticky top-0 z-30 border-b border-[#242B35] bg-[#131820]/95 backdrop-blur-md px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shrink-0">
+        {/* Top Context Bar */}
+        <div className="sticky top-0 z-30 border-b border-[#242B35] bg-[#131820]/90 backdrop-blur-md px-4 sm:px-6 h-12 flex items-center justify-between gap-3 shrink-0">
           {topNotice ? (
             <div
               role="status"
-              className="flex items-center justify-between gap-2.5 flex-1 min-w-0 rounded-lg bg-[#2A210D] border border-[#D4A135]/70 px-3 py-1"
+              className="flex items-center justify-between gap-2.5 flex-1 min-w-0 rounded-lg bg-[#2A210D]/90 border border-[#D4A135]/60 px-3 py-1"
             >
               <div className="flex items-center gap-2 min-w-0">
                 {topNotice.achievementId && ACHIEVEMENT_MAP[topNotice.achievementId] ? (
@@ -923,39 +961,46 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0 overflow-x-auto text-xs">
-              <span className="hidden md:inline font-display font-bold text-[#F0F3F6] shrink-0">
+            <div className="flex items-center gap-3 min-w-0 overflow-x-auto text-xs">
+              <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6E7681] shrink-0">
+                {activeMeta.section}
+              </span>
+              <span className="hidden md:inline text-[#30363D]" aria-hidden="true">/</span>
+              <span className="hidden md:inline font-display text-sm font-bold text-[#F0F3F6] shrink-0">
                 {activeMeta.label}
               </span>
-              <span className="hidden md:inline text-[#30363D]">|</span>
-              <span className="inline-flex items-center gap-1 font-mono font-bold text-[#FACC15] tabular-nums shrink-0">
+              <span className="hidden md:inline text-[#30363D]" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#FACC15] tabular-nums shrink-0">
                 <Flame className="w-3.5 h-3.5" />
                 {ratings.streakDays}d
               </span>
+              <span className="text-[#30363D]" aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={() => setActiveNav('community')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0D1117] hover:bg-[#21262D] border border-[#242B35] text-[11px] font-mono text-[#C9D1D9] shrink-0 cursor-pointer tabular-nums"
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer tabular-nums"
               >
-                <Globe2 className="w-3 h-3 text-[#38BDF8]" />
+                <Globe2 className="w-3.5 h-3.5 text-[#38BDF8]" />
                 <span>
                   {stampedCountries.length}/{totalCountriesAvailable} Nations
                 </span>
               </button>
+              <span className="text-[#30363D]" aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={() => setActiveNav('puzzles')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0D1117] hover:bg-[#21262D] border border-[#242B35] text-[11px] font-semibold text-[#C9D1D9] shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
               >
-                <Puzzle className="w-3 h-3 text-[#FB923C]" />
+                <Puzzle className="w-3.5 h-3.5 text-[#FB923C]" />
                 <span className="hidden sm:inline">Daily Puzzle</span>
               </button>
+              <span className="text-[#30363D]" aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={() => setActiveNav('reading')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0D1117] hover:bg-[#21262D] border border-[#242B35] text-[11px] font-semibold text-[#C9D1D9] shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
               >
-                <BookOpen className="w-3 h-3 text-[#FACC15]" />
+                <BookOpen className="w-3.5 h-3.5 text-[#FACC15]" />
                 <span className="hidden sm:inline">
                   {settings.religion === 'christian'
                     ? 'Bible'
@@ -967,24 +1012,34 @@ export default function App() {
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCmdPaletteOpen(true)}
+              aria-label="Quick search and jump (Cmd+K)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D1117]/80 hover:bg-[#21262D] border border-[#2A323D] text-[11px] font-medium text-[#9BA6B2] hover:text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <Search className="w-3.5 h-3.5 text-[#D4A135]" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden md:inline font-mono text-[9px] text-[#6E7681] ml-0.5">⌘K</kbd>
+            </button>
             <button
               type="button"
               onClick={() => setWidgetsOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[11px] font-bold text-[#F0F3F6] cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[11px] font-bold text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-[#FACC15]" />
-              <span>Widgets</span>
+              <span className="hidden sm:inline">Widgets</span>
             </button>
             <button
               type="button"
               onClick={() => void handleTogglePush()}
               title={pushEnabled ? 'Notifications On (Click to pause)' : 'Notifications Off (Click to enable)'}
               aria-label="Toggle post notifications"
-              className={`p-1.5 rounded-md border cursor-pointer shrink-0 ${
+              className={`p-1.5 rounded-lg border cursor-pointer shrink-0 ${
                 pushEnabled
-                  ? 'bg-[#1D2E25] border-[#22C55E]/60 text-[#86EFAC]'
-                  : 'bg-[#0D1117] border-[#2A323D] text-[#8B949E]'
+                  ? 'bg-[#1D2E25] border-[#22C55E]/50 text-[#86EFAC]'
+                  : 'bg-[#0D1117] border-[#2A323D] text-[#8B949E] hover:text-[#F0F3F6]'
               }`}
             >
               {pushEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
@@ -993,8 +1048,8 @@ export default function App() {
         </div>
 
         {/* Module Viewport */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6">
-          <div className="max-w-6xl mx-auto">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
+          <div key={activeNav} className="max-w-[1360px] mx-auto animate-panel-in">
             {activeNav === 'online' && (
               <OnlinePlayModule
                 settings={settings}
@@ -1197,6 +1252,18 @@ export default function App() {
       />
 
       {/* Comprehensive Settings Drawer */}
+      <CommandPalette
+        open={cmdPaletteOpen}
+        onClose={() => setCmdPaletteOpen(false)}
+        navItems={resolvedNavItems}
+        zenMode={Boolean(settings.zenMode)}
+        onNavigate={(id) => setActiveNav(id)}
+        onChallengeBot={handleChallengeCountryBot}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenWidgets={() => setWidgetsOpen(true)}
+        onToggleZen={() => setSettings((p) => ({...p, zenMode: !p.zenMode}))}
+      />
+
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

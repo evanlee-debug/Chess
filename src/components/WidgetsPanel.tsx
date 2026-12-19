@@ -157,33 +157,33 @@ export function WidgetsPanel({
   const renderWidget = (id: WidgetId) => {
     if (id === 'snapshot') {
       return (
-        <div key={id} className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
+        <div key={id} className="rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
               <Crown className="w-4 h-4 text-[#FACC15]" />
               Arena Snapshot
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#FACC15] tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#FACC15] tabular-nums">
               <Flame className="w-3.5 h-3.5" />
-              {ratings.streakDays}-Day Streak
+              {ratings.streakDays}d streak
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-2 text-center font-mono">
-            <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
-              <div className="text-[10px] text-[#8B949E]">Blitz</div>
-              <div className="text-sm font-bold text-[#22C55E] tabular-nums">{ratings.blitz}</div>
+          <div className="grid grid-cols-4 divide-x divide-[#242B35] text-center font-mono pt-1">
+            <div className="px-1">
+              <div className="text-[10px] font-sans text-[#8B949E]">Blitz</div>
+              <div className="text-base font-bold text-[#22C55E] tabular-nums mt-0.5">{ratings.blitz}</div>
             </div>
-            <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
-              <div className="text-[10px] text-[#8B949E]">Rapid</div>
-              <div className="text-sm font-bold text-[#F0F3F6] tabular-nums">{ratings.rapid}</div>
+            <div className="px-1">
+              <div className="text-[10px] font-sans text-[#8B949E]">Rapid</div>
+              <div className="text-base font-bold text-[#F0F3F6] tabular-nums mt-0.5">{ratings.rapid}</div>
             </div>
-            <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
-              <div className="text-[10px] text-[#8B949E]">Win %</div>
-              <div className="text-sm font-bold text-[#60A5FA] tabular-nums">{winRate}%</div>
+            <div className="px-1">
+              <div className="text-[10px] font-sans text-[#8B949E]">Win %</div>
+              <div className="text-base font-bold text-[#60A5FA] tabular-nums mt-0.5">{winRate}%</div>
             </div>
-            <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-2">
-              <div className="text-[10px] text-[#8B949E]">Badges</div>
-              <div className="text-sm font-bold text-[#FACC15] tabular-nums">
+            <div className="px-1">
+              <div className="text-[10px] font-sans text-[#8B949E]">Badges</div>
+              <div className="text-base font-bold text-[#FACC15] tabular-nums mt-0.5">
                 {unlockedAchievements.length}/{ACHIEVEMENTS.length}
               </div>
             </div>
@@ -391,13 +391,13 @@ export function WidgetsPanel({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-black/60 backdrop-blur-[3px]"
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
         aria-label="ChessEon interactive widgets"
-        className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] h-full flex flex-col text-[#EEF2F6]"
+        className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6]"
       >
         <div className="px-5 py-4 border-b border-[#242B35] flex items-center justify-between shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

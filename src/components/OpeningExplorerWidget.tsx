@@ -338,7 +338,7 @@ export function OpeningExplorerWidget({
 
   return (
     <div
-      className={`rounded-xl border border-[#2A323D] bg-[#161B22] flex flex-col ${
+      className={`rounded-2xl border border-[#2A323D] bg-[#161B22] flex flex-col ${
         compact ? 'p-4 space-y-3' : 'p-5 space-y-4'
       }`}
     >
@@ -395,9 +395,10 @@ export function OpeningExplorerWidget({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="px-1.5 py-0.5 rounded bg-[#2A210D] border border-[#D4A135]/60 font-mono text-[10px] font-bold text-[#FACC15] shrink-0">
+              <span className="font-mono text-[11px] font-extrabold text-[#D4A135] shrink-0">
                 {snapshot.eco}
               </span>
+              <span className="text-[#444C56] shrink-0" aria-hidden="true">·</span>
               <span className="text-xs font-bold text-[#F0F3F6] truncate">
                 {snapshot.openingName}
               </span>
@@ -586,7 +587,7 @@ export function OpeningExplorerWidget({
           </div>
         ) : (
           <div
-            className={`space-y-1.5 overflow-y-auto pr-1 ${
+            className={`rounded-xl border border-[#242B35] bg-[#0D1117]/75 divide-y divide-[#242B35] overflow-y-auto ${
               compact ? 'max-h-56' : 'max-h-80'
             }`}
           >
@@ -595,11 +596,11 @@ export function OpeningExplorerWidget({
                 key={`${cand.uci}-${cand.san}`}
                 type="button"
                 onClick={() => handlePlayMove(cand.san)}
-                className="w-full p-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] hover:border-[#D4A135] text-left space-y-1.5 transition-colors cursor-pointer"
+                className="w-full px-3 py-2.5 hover:bg-[#1E242D] text-left space-y-1.5 cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-extrabold text-[#FACC15] shrink-0">
+                    <span className="font-mono font-extrabold text-[#FACC15] shrink-0 w-10">
                       {cand.san}
                     </span>
                     {cand.eco && (
@@ -622,7 +623,7 @@ export function OpeningExplorerWidget({
                   whitePct={cand.whitePct}
                   drawPct={cand.drawPct}
                   blackPct={cand.blackPct}
-                  heightClass={compact ? 'h-2' : 'h-2.5'}
+                  heightClass={compact ? 'h-1.5' : 'h-2'}
                   showLabels={!compact}
                 />
               </button>
