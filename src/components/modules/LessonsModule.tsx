@@ -301,7 +301,7 @@ export function LessonsModule({
   onOpenCheckmates,
 }: LessonsModuleProps) {
   const [tab, setTab] = useState<'path' | 'tactics20' | 'basics' | 'vision'>('path');
-  const [freeBrowseMode, setFreeBrowseMode] = useState(false);
+  const [freeBrowseMode, setFreeBrowseMode] = useState(true);
 
   // 20 Tactical Patterns State
   const [learnedTactics, setLearnedTactics] = useState<string[]>(() => loadLearnedTactics());

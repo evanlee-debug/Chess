@@ -32,6 +32,7 @@ import type {
 import {playChessSound} from '../../utils/sound';
 import {ChessEditStudio} from '../ChessEditStudio';
 import {InteractiveChessboard, type BoardSquareBadge} from '../InteractiveChessboard';
+import {OpeningExplorerWidget} from '../OpeningExplorerWidget';
 
 const SAMPLE_OPERA_PGN =
   '1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#';
@@ -120,6 +121,7 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
   const [copyToast, setCopyToast] = useState('');
   const [chatQuestion, setChatQuestion] = useState('');
   const [chatMessages, setChatMessages] = useState<Array<{role: 'user' | 'coach'; text: string; fen?: string}>>([]);
+  const [showExplorer, setShowExplorer] = useState(false);
 
   const exportSharePng = () => {
     const canvas = document.createElement('canvas');
@@ -843,6 +845,42 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                   <Send className="w-3.5 h-3.5" />
                 </button>
               </form>
+            </div>
+
+            {/* Live Opening Explorer Synced to Current Move */}
+            <div className="space-y-2 pt-2 border-t border-[#242B35]">
+              <button
+                type="button"
+                onClick={() => setShowExplorer((v) => !v)}
+                className="w-full py-2 px-3 rounded-lg bg-[#0D1117] hover:bg-[#1E2530] border border-[#2A323D] text-xs font-bold text-[#F0F3F6] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-[#D4A135]" />
+                  Live Opening Explorer (At Move {plyCursor})
+                </span>
+                <span className="font-mono text-[10px] text-[#FACC15]">
+                  {showExplorer ? 'Hide' : 'Open'}
+                </span>
+              </button>
+              {showExplorer && (
+                <OpeningExplorerWidget
+                  compact
+                  fen={activeMove?.fenAfter || customStartFen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'}
+                  moves={analyzedMoves.slice(0, plyCursor).map((m) => m.san)}
+                  onPlaySan={(san) => {
+                    const nextGameMove = analyzedMoves[plyCursor];
+                    if (nextGameMove && nextGameMove.san === san) {
+                      setPlyCursor((p) => p + 1);
+                      setCopyToast(`Followed game: ${san}`);
+                    } else {
+                      setCopyToast(`Master line: ${san} (game played ${nextGameMove?.san ?? 'end'})`);
+                    }
+                    window.setTimeout(() => setCopyToast(''), 2200);
+                  }}
+                  onBack={() => setPlyCursor((p) => Math.max(0, p - 1))}
+                  onReset={() => setPlyCursor(0)}
+                />
+              )}
             </div>
           </div>
         </div>

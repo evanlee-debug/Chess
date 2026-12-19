@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Stamp,
+  Swords,
   X,
 } from 'lucide-react';
 import {ACHIEVEMENTS} from '../catalog/achievements';
@@ -24,8 +25,9 @@ import {RELIGION_DAILY_READINGS} from '../catalog/readingLibrary';
 import type {ChessSettings, NavModule, PlayerRatings} from '../types/chess';
 import {getNotificationPermission, type PushPermissionState} from '../utils/notifications';
 import {getReligionBrand} from '../utils/religionBrand';
+import {OpeningExplorerWidget} from './OpeningExplorerWidget';
 
-type WidgetId = 'snapshot' | 'puzzle' | 'reading' | 'passports' | 'notifications';
+type WidgetId = 'snapshot' | 'midgame' | 'explorer' | 'puzzle' | 'reading' | 'passports' | 'notifications';
 
 interface WidgetPref {
   id: WidgetId;
@@ -37,6 +39,8 @@ const WIDGETS_PREF_KEY = 'chesseon_widgets_order_v1';
 
 const DEFAULT_WIDGET_PREFS: WidgetPref[] = [
   {id: 'snapshot', label: 'Arena Snapshot', visible: true},
+  {id: 'midgame', label: 'Midgame Mode Quick Battle', visible: true},
+  {id: 'explorer', label: 'Opening Explorer (ECO & Masters)', visible: true},
   {id: 'puzzle', label: 'Daily Random Puzzle', visible: true},
   {id: 'reading', label: 'Daily Reading & Free Books', visible: true},
   {id: 'passports', label: 'World Country Passports', visible: true},
@@ -185,6 +189,44 @@ export function WidgetsPanel({
             </div>
           </div>
         </div>
+      );
+    }
+    if (id === 'midgame') {
+      return (
+        <div key={id} className="rounded-xl border border-[#2A323D] bg-[#161B22] p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+              <Swords className="w-4 h-4 text-[#D4A135]" />
+              Midgame Mode
+            </span>
+            <span className="text-[10px] font-mono text-[#22C55E]">16 Battles · Free</span>
+          </div>
+          <p className="text-xs text-[#9BA6B2] leading-relaxed">
+            Jump straight into tactical & positional midgames with Insta (+2 lead), Quick (10 moves), or Classic (3:00).
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('midgame');
+              onClose();
+            }}
+            className="w-full py-2 px-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold cursor-pointer"
+          >
+            Launch Midgame Mode
+          </button>
+        </div>
+      );
+    }
+    if (id === 'explorer') {
+      return (
+        <OpeningExplorerWidget
+          key={id}
+          compact
+          onOpenFullExplorer={() => {
+            onNavigate('gambits');
+            onClose();
+          }}
+        />
       );
     }
     if (id === 'puzzle' && featuredPuzzle) {

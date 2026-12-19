@@ -28,6 +28,7 @@ import {CoachModule} from './components/modules/CoachModule';
 import {CommunityModule} from './components/modules/CommunityModule';
 import {GambitsModule} from './components/modules/GambitsModule';
 import {LessonsModule} from './components/modules/LessonsModule';
+import {MidgameModule} from './components/modules/MidgameModule';
 import {OnlinePlayModule} from './components/modules/OnlinePlayModule';
 import {PassAndPlayModule} from './components/modules/PassAndPlayModule';
 import {PuzzlesModule} from './components/modules/PuzzlesModule';
@@ -123,6 +124,7 @@ const NAV_ITEMS: Array<{
   {id: 'bots', label: 'Play Bots'},
   {id: 'coach', label: 'Coaches'},
   {id: 'online', label: 'Play Online'},
+  {id: 'midgame', label: 'Midgame Mode'},
   {id: 'puzzles', label: 'Puzzles'},
   {id: 'lessons', label: 'Learn'},
   {id: 'gambits', label: 'Gambits & Openings'},
@@ -676,8 +678,17 @@ export default function App() {
 
   return (
     <div className="min-h-dvh flex bg-[#0D1117] text-[#EEF2F6]">
+      {settings.zenMode && (
+        <button
+          type="button"
+          onClick={() => setSettings((p) => ({...p, zenMode: false}))}
+          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg bg-[#161B22]/90 hover:bg-[#21262D] border border-[#D4A135]/70 text-xs font-bold text-[#FACC15] backdrop-blur cursor-pointer"
+        >
+          Exit Zen Mode
+        </button>
+      )}
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex flex-col w-52 shrink-0 bg-[#131820] border-r border-[#242B35] py-4 px-3 justify-between">
+      <aside className={`${settings.zenMode ? 'hidden' : 'hidden lg:flex'} flex-col w-52 shrink-0 bg-[#131820] border-r border-[#242B35] py-4 px-3 justify-between`}>
         <div className="space-y-5">
           {/* Brand Wordmark */}
           <div className="px-2 pt-0.5">
@@ -822,7 +833,7 @@ export default function App() {
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar (Mobile menu + compact context strip) */}
-        <header className="h-12 border-b border-[#242B35] bg-[#131820] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 lg:hidden">
+        <header className={`h-12 border-b border-[#242B35] bg-[#131820] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 ${settings.zenMode ? 'hidden' : 'lg:hidden'}`}>
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1028,6 +1039,14 @@ export default function App() {
 
             {activeNav === 'coach' && (
               <CoachModule
+                settings={settings}
+                onSaveArchive={handleSaveArchive}
+                onOpenAnalysis={handleOpenAnalysis}
+              />
+            )}
+
+            {activeNav === 'midgame' && (
+              <MidgameModule
                 settings={settings}
                 onSaveArchive={handleSaveArchive}
                 onOpenAnalysis={handleOpenAnalysis}

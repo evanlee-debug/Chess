@@ -101,6 +101,15 @@ export function ChessComNavIcon({id, className = 'w-6 h-6'}: {id: NavModule; cla
         </svg>
       );
 
+    case 'midgame':
+      return (
+        <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+          <path d="M7 25L21 7L25 7L25 11L11 25H7Z" fill="#D4A135" />
+          <path d="M25 25L11 7L7 7L7 11L21 25H25Z" fill="#22C55E" fillOpacity="0.9" />
+          <circle cx="16" cy="16" r="2.8" fill="#F0F3F6" />
+        </svg>
+      );
+
     case 'otb':
       return (
         <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">

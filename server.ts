@@ -1880,6 +1880,51 @@ async function startServer() {
     }
   });
 
+  const openingExplorerCache = new Map<string, {ts: number; data: unknown}>();
+  const OPENING_EXPLORER_TTL_MS = 5 * 60 * 1000;
+
+  app.get('/api/openings/explorer', async (req: Request, res: Response) => {
+    const fen = String(req.query.fen ?? '').trim();
+    const db = req.query.db === 'lichess' ? 'lichess' : 'masters';
+    if (!fen || fen.length > 120 || !/^[rnbqkpRNBQKP1-8/]+ [wb] [KQkq-]+ [a-h1-8-]+ \d+ \d+$/.test(fen)) {
+      res.status(400).json({error: 'Invalid FEN string.'});
+      return;
+    }
+
+    const cacheKey = `${db}:${fen}`;
+    const hit = openingExplorerCache.get(cacheKey);
+    if (hit && Date.now() - hit.ts < OPENING_EXPLORER_TTL_MS) {
+      res.json(hit.data);
+      return;
+    }
+
+    const base =
+      db === 'lichess'
+        ? 'https://explorer.lichess.ovh/lichess?variant=standard&speeds=blitz,rapid,classical&ratings=2000,2200,2500'
+        : 'https://explorer.lichess.ovh/masters?moves=12&topGames=6';
+    const upstreamUrl = `${base}&fen=${encodeURIComponent(fen)}`;
+
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!upstream.ok) {
+        res.status(502).json({error: `Opening explorer upstream returned ${upstream.status}.`});
+        return;
+      }
+      const data = await upstream.json();
+      if (openingExplorerCache.size > 400) {
+        const oldestKey = openingExplorerCache.keys().next().value;
+        if (oldestKey) openingExplorerCache.delete(oldestKey);
+      }
+      openingExplorerCache.set(cacheKey, {ts: Date.now(), data});
+      res.json(data);
+    } catch {
+      res.status(502).json({error: 'Opening explorer request timed out.'});
+    }
+  });
+
   app.get('/api/books/read', async (req: Request, res: Response) => {
     const bookId = Number(req.query.id);
     const pageReq = Number(req.query.page ?? 1);

@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess, type PieceSymbol, type Square} from 'chess.js';
 import {ArrowLeftRight, Flag, Handshake, RotateCcw, Undo2} from 'lucide-react';
+import {MIDGAME_OPENING_JUMPINS, MIDGAME_SCENARIOS} from '../../catalog/midgames';
 import {evaluateStatic} from '../../engine/chessEngine';
 import type {ArchivedGame, ChessSettings} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
@@ -36,6 +37,9 @@ export function PassAndPlayModule({
   const [fen, setFen] = useState(() => chessRef.current.fen());
   const [lastMove, setLastMove] = useState<{from: string; to: string} | null>(null);
   const [clockPreset, setClockPreset] = useState(CLOCK_PRESETS[0]);
+  const [startType, setStartType] = useState<'standard' | 'opening' | 'midgame'>('standard');
+  const [autoFlip, setAutoFlip] = useState(false);
+  const [activeLabel, setActiveLabel] = useState('Standard Setup');
   const [whiteMs, setWhiteMs] = useState(0);
   const [blackMs, setBlackMs] = useState(0);
   const [outcome, setOutcome] = useState<{result: '1-0' | '0-1' | '1/2-1/2'; reason: string} | null>(
@@ -88,12 +92,25 @@ export function PassAndPlayModule({
     return () => window.clearInterval(id);
   }, [clockPreset.minutes, endGame, outcome, fen]);
 
-  const startNewGame = (preset = clockPreset) => {
-    chessRef.current = new Chess();
+  const startNewGame = (preset = clockPreset, type = startType) => {
+    let nextFen: string | undefined;
+    let label = 'Standard Setup';
+    if (type === 'midgame') {
+      const pick = MIDGAME_SCENARIOS[Math.floor(Math.random() * MIDGAME_SCENARIOS.length)];
+      nextFen = pick.fen;
+      label = `Midgame: ${pick.title}`;
+    } else if (type === 'opening') {
+      const pick = MIDGAME_OPENING_JUMPINS[Math.floor(Math.random() * MIDGAME_OPENING_JUMPINS.length)];
+      nextFen = pick.fen;
+      label = `Opening: ${pick.label}`;
+    }
+    chessRef.current = nextFen ? new Chess(nextFen) : new Chess();
     setFen(chessRef.current.fen());
     setLastMove(null);
     setOutcome(null);
     setClockPreset(preset);
+    setStartType(type);
+    setActiveLabel(label);
     setWhiteMs(preset.minutes * 60 * 1000);
     setBlackMs(preset.minutes * 60 * 1000);
     playChessSound('gameStart', settings);
@@ -185,7 +202,7 @@ export function PassAndPlayModule({
         <InteractiveChessboard
           fen={fen}
           settings={settings}
-          orientation="w"
+          orientation={autoFlip ? turn : 'w'}
           interactive={!outcome}
           allowedColor="both"
           lastMove={lastMove}
@@ -205,9 +222,52 @@ export function PassAndPlayModule({
           </p>
         </div>
 
+        {/* Starting Format */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#9BA6B2]">Starting Position</span>
+            <span className="text-[10px] font-mono text-[#FACC15] truncate max-w-[160px]">{activeLabel}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                {id: 'standard', label: 'Standard'},
+                {id: 'opening', label: 'Opening'},
+                {id: 'midgame', label: 'Midgame'},
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => startNewGame(clockPreset, opt.id)}
+                className={`py-2 px-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                  startType === opt.id
+                    ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
+                    : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#444C56]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Clock Presets */}
         <div className="space-y-1.5">
-          <span className="text-xs font-medium text-[#9BA6B2]">Optional Touch Clock</span>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#9BA6B2]">Optional Touch Clock</span>
+            <button
+              type="button"
+              onClick={() => setAutoFlip((v) => !v)}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                autoFlip
+                  ? 'bg-[#1D2E25] border-[#22C55E]/70 text-[#86EFAC]'
+                  : 'bg-[#0D1117] border-[#2A323D] text-[#8B949E]'
+              }`}
+            >
+              Auto-Flip: {autoFlip ? 'ON' : 'OFF'}
+            </button>
+          </div>
           <div className="grid grid-cols-4 gap-2">
             {CLOCK_PRESETS.map((p) => (
               <button

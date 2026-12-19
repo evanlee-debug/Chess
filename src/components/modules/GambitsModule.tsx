@@ -16,6 +16,7 @@ import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import type {BoardArrow, ChessSettings, GambitLine, GambitMoveStep} from '../../types/chess';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
+import {OpeningExplorerWidget} from '../OpeningExplorerWidget';
 import {
   formatDueLabel,
   isCardDue,
@@ -522,6 +523,27 @@ export function GambitsModule({
     setExplorerLastMove(null);
   };
 
+  const loadExplorerMoves = useCallback(
+    (sanMoves: string[]) => {
+      const c = new Chess();
+      let last: {from: string; to: string} | null = null;
+      for (const san of sanMoves) {
+        try {
+          const m = c.move(san);
+          if (m) last = {from: m.from, to: m.to};
+        } catch {
+          break;
+        }
+      }
+      explorerChessRef.current = c;
+      setExplorerFen(c.fen());
+      setExplorerMoves(c.history());
+      setExplorerLastMove(last);
+      playChessSound('move', settings);
+    },
+    [settings],
+  );
+
   const explorerCandidates: ExplorerCandidate[] = useMemo(() => {
     const fenKey = explorerFen.split(' ').slice(0, 4).join(' ');
     const map = explorerIndex.get(fenKey);
@@ -684,98 +706,18 @@ export function GambitsModule({
             </div>
           </div>
 
-          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
-            <div className="border-b border-[#242B35] pb-3">
-              <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
-                Opening Explorer & Win-Rate Tree
-              </h2>
-              <p className="text-xs text-[#8B949E]">
-                Click candidate moves or play directly on the board to explore ECO lines & traps.
-              </p>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] font-mono text-xs text-[#E2E8F0]">
-              {explorerMoves.length === 0
-                ? 'Starting Position (rnbqkbnr...)'
-                : explorerMoves.map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ''}${m} `)}
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-[#9BA6B2]">Candidate Book Moves</div>
-              {explorerCandidates.length === 0 ? (
-                <div className="p-4 rounded-lg bg-[#0D1117] border border-[#242B35] text-xs text-[#8B949E]">
-                  No indexed repertoire moves from this position. Step back or save a custom line from this setup.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {explorerCandidates.map((cand) => (
-                    <button
-                      key={cand.san}
-                      type="button"
-                      onClick={() => playExplorerSan(cand.san)}
-                      className="w-full p-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] hover:border-[#D4A135] text-left space-y-1.5 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-[#F0C95E]">{cand.san}</span>
-                          <span className="font-mono text-[10px] text-[#8B949E]">{cand.eco}</span>
-                          <span className="text-[#C9D1D9] truncate">{cand.lineName}</span>
-                        </div>
-                        <span className="font-mono text-[11px] tabular-nums text-[#8B949E] shrink-0">
-                          {cand.games.toLocaleString()} games
-                        </span>
-                      </div>
-                      <div className="w-full h-2.5 rounded overflow-hidden flex text-[9px] font-mono font-bold">
-                        <div
-                          style={{width: `${cand.whitePct}%`}}
-                          className="bg-[#EEF2F6] text-[#111318] flex items-center justify-center"
-                        >
-                          {cand.whitePct >= 18 ? `${cand.whitePct}%` : ''}
-                        </div>
-                        <div
-                          style={{width: `${cand.drawPct}%`}}
-                          className="bg-[#64748B] text-white flex items-center justify-center"
-                        >
-                          {cand.drawPct >= 16 ? `${cand.drawPct}%` : ''}
-                        </div>
-                        <div
-                          style={{width: `${cand.blackPct}%`}}
-                          className="bg-[#1F242B] text-[#F0F3F6] flex items-center justify-center"
-                        >
-                          {cand.blackPct >= 18 ? `${cand.blackPct}%` : ''}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {matchingRepertoireLines.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[#242B35]">
-                <div className="text-xs font-semibold text-[#9BA6B2]">Matching Gambits & Traps</div>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {matchingRepertoireLines.slice(0, 6).map((line) => (
-                    <div
-                      key={line.id}
-                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0D1117] border border-[#242B35] text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#EEF2F6] truncate">{line.name}</div>
-                        <div className="font-mono text-[10px] text-[#8B949E]">{line.eco} · {line.style}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => startDrill(line)}
-                        className="px-2.5 py-1 rounded bg-[#D4A135] hover:bg-[#E0B146] text-[#111318] font-bold text-[11px] shrink-0 cursor-pointer"
-                      >
-                        Drill Line
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+          <div className="lg:col-span-5">
+            <OpeningExplorerWidget
+              fen={explorerFen}
+              moves={explorerMoves}
+              extraLines={customLines}
+              matchingLines={matchingRepertoireLines}
+              onPlaySan={playExplorerSan}
+              onLoadMoves={loadExplorerMoves}
+              onBack={undoExplorerMove}
+              onReset={resetExplorer}
+              onDrillLine={startDrill}
+            />
           </div>
         </div>
       ) : (
