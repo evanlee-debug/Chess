@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Chess, type Color, type Move, type PieceSymbol, type Square} from 'chess.js';
 import {BookOpen, Crown, PenTool, RotateCcw, Sparkles, Star, Trash2, X} from 'lucide-react';
 import type {
@@ -255,12 +255,12 @@ function getAnimationDurationMs(speed?: ChessSettings['animationSpeed']): number
     case 'instant':
       return 0;
     case 'fast':
-      return 85;
+      return 180;
     case 'smooth':
-      return 200;
+      return 460;
     case 'normal':
     default:
-      return 150;
+      return 320;
   }
 }
 
@@ -471,7 +471,15 @@ export function InteractiveChessboard({
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [draggingFrom, setDraggingFrom] = useState<Square | null>(null);
-  const [dragPos, setDragPos] = useState<{x: number; y: number} | null>(null);
+  const dragElRef = useRef<HTMLDivElement | null>(null);
+  const dragPosRef = useRef<{x: number; y: number}>({x: 0, y: 0});
+  const hoverDropRef = useRef<Square | null>(null);
+  const lastDragReleaseRef = useRef<{
+    to: Square;
+    x: number;
+    y: number;
+    ts: number;
+  } | null>(null);
   const [hoverDropSquare, setHoverDropSquare] = useState<Square | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{
     from: Square;
@@ -479,11 +487,33 @@ export function InteractiveChessboard({
     color: Color;
   } | null>(null);
 
-  // GPU Piece Glide + Capture Shockwave animation tracking
+  // Pixel-exact GPU Piece Glide Overlay + Capture Ghost + Shockwave tracking
+  interface GlidePieceItem {
+    key: string;
+    toSq: string;
+    toCol: number;
+    toRow: number;
+    fromDxPct: number;
+    fromDyPct: number;
+    color: Color;
+    type: PieceSymbol;
+    isKnight: boolean;
+    durationMs: number;
+  }
+  interface CaptureGhostItem {
+    key: string;
+    sq: string;
+    col: number;
+    row: number;
+    color: Color;
+    type: PieceSymbol;
+  }
   const prevBoardRef = useRef<Record<string, string> | null>(null);
   const prevFenRef = useRef<string>(fen);
-  const [glideOffsets, setGlideOffsets] = useState<Record<string, {dx: number; dy: number}>>({});
-  const [glideEngaged, setGlideEngaged] = useState(false);
+  const glideNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const glideSeqRef = useRef(0);
+  const [glidingPieces, setGlidingPieces] = useState<GlidePieceItem[]>([]);
+  const [captureGhost, setCaptureGhost] = useState<CaptureGhostItem | null>(null);
   const [captureRippleSq, setCaptureRippleSq] = useState<string | null>(null);
   const [impactTick, setImpactTick] = useState(0);
 
@@ -505,8 +535,8 @@ export function InteractiveChessboard({
   } | null>(null);
   const [handDragHover, setHandDragHover] = useState<Square | null>(null);
 
-  // Compute smooth piece glide offsets when FEN changes
-  useEffect(() => {
+  // Compute pixel-exact piece glide trajectories before paint (zero teleport flash)
+  useLayoutEffect(() => {
     const currentSnapshot = snapshotPieceMap(chess);
     const prevSnapshot = prevBoardRef.current;
     const prevFen = prevFenRef.current;
@@ -516,8 +546,8 @@ export function InteractiveChessboard({
 
     setSelectedSquare(null);
     setDraggingFrom(null);
-    setDragPos(null);
     setHoverDropSquare(null);
+    hoverDropRef.current = null;
     setPendingPromotion(null);
     setHandLines([]);
     setHandDragStart(null);
@@ -526,30 +556,81 @@ export function InteractiveChessboard({
     if (!prevSnapshot || prevFen === fen) return;
     const durationMs = getAnimationDurationMs(settings.animationSpeed);
     if (durationMs <= 0) {
-      setGlideOffsets({});
-      setGlideEngaged(false);
+      setGlidingPieces([]);
+      setCaptureGhost(null);
       return;
     }
 
-    const offsets: Record<string, {dx: number; dy: number}> = {};
+    const seq = ++glideSeqRef.current;
+    const nextGlides: GlidePieceItem[] = [];
     let detectedCaptureSq: string | null = null;
+    let detectedCaptureCode: string | null = null;
+
+    const pushGlide = (fromSq: string, toSq: string, code: string) => {
+      const [color, type] = code.split('-') as [Color, PieceSymbol];
+      const toGrid = squareToGridColRow(toSq, flipped);
+      const fromGrid = squareToGridColRow(fromSq, flipped);
+      let fromDxPct = (fromGrid.col - toGrid.col) * 100;
+      let fromDyPct = (fromGrid.row - toGrid.row) * 100;
+      let effectiveMs = durationMs;
+
+      // Magnetic drag-release snap: start from where the user actually dropped the piece
+      const release = lastDragReleaseRef.current;
+      if (release && release.to === toSq && Date.now() - release.ts < 350 && boardRef.current) {
+        const rect = boardRef.current.getBoundingClientRect();
+        const sqW = rect.width / 8;
+        const sqH = rect.height / 8;
+        if (sqW > 0 && sqH > 0) {
+          const targetCx = rect.left + (toGrid.col + 0.5) * sqW;
+          const targetCy = rect.top + (toGrid.row + 0.5) * sqH;
+          fromDxPct = ((release.x - targetCx) / sqW) * 100;
+          fromDyPct = ((release.y - targetCy) / sqH) * 100;
+          effectiveMs = Math.max(150, Math.round(durationMs * 0.72));
+        }
+        lastDragReleaseRef.current = null;
+      }
+
+      if (Math.abs(fromDxPct) < 1 && Math.abs(fromDyPct) < 1) return;
+
+      nextGlides.push({
+        key: `g-${seq}-${toSq}`,
+        toSq,
+        toCol: toGrid.col,
+        toRow: toGrid.row,
+        fromDxPct,
+        fromDyPct,
+        color,
+        type,
+        isKnight: type === 'n',
+        durationMs: effectiveMs,
+      });
+    };
 
     if (lastMove && currentSnapshot[lastMove.to]) {
-      const fromGrid = squareToGridColRow(lastMove.from, flipped);
-      const toGrid = squareToGridColRow(lastMove.to, flipped);
-      offsets[lastMove.to] = {
-        dx: (fromGrid.col - toGrid.col) * 100,
-        dy: (fromGrid.row - toGrid.row) * 100,
-      };
+      const code = currentSnapshot[lastMove.to];
+      pushGlide(lastMove.from, lastMove.to, code);
+
       if (
         prevSnapshot[lastMove.to] &&
-        prevSnapshot[lastMove.to][0] !== currentSnapshot[lastMove.to][0]
+        prevSnapshot[lastMove.to][0] !== code[0]
       ) {
         detectedCaptureSq = lastMove.to;
+        detectedCaptureCode = prevSnapshot[lastMove.to];
+      } else if (
+        // En passant capture detection
+        code.endsWith('-p') &&
+        lastMove.from[0] !== lastMove.to[0] &&
+        !prevSnapshot[lastMove.to]
+      ) {
+        const epSq = `${lastMove.to[0]}${lastMove.from[1]}`;
+        if (prevSnapshot[epSq] && prevSnapshot[epSq][0] !== code[0]) {
+          detectedCaptureSq = epSq;
+          detectedCaptureCode = prevSnapshot[epSq];
+        }
       }
 
       // Detect castling rook glide
-      const movedType = currentSnapshot[lastMove.to]?.split('-')[1];
+      const movedType = code.split('-')[1];
       if (movedType === 'k') {
         const castles: Array<[string, string, string, string]> = [
           ['e1', 'g1', 'h1', 'f1'],
@@ -559,12 +640,7 @@ export function InteractiveChessboard({
         ];
         for (const [kf, kt, rf, rt] of castles) {
           if (lastMove.from === kf && lastMove.to === kt && currentSnapshot[rt]?.endsWith('-r')) {
-            const rfGrid = squareToGridColRow(rf, flipped);
-            const rtGrid = squareToGridColRow(rt, flipped);
-            offsets[rt] = {
-              dx: (rfGrid.col - rtGrid.col) * 100,
-              dy: (rfGrid.row - rtGrid.row) * 100,
-            };
+            pushGlide(rf, rt, currentSnapshot[rt]);
           }
         }
       }
@@ -586,46 +662,92 @@ export function InteractiveChessboard({
         for (const dest of appeared) {
           const origin = disappeared.find((d) => d.piece === dest.piece);
           if (origin) {
-            const oGrid = squareToGridColRow(origin.sq, flipped);
-            const dGrid = squareToGridColRow(dest.sq, flipped);
-            offsets[dest.sq] = {
-              dx: (oGrid.col - dGrid.col) * 100,
-              dy: (oGrid.row - dGrid.row) * 100,
-            };
+            pushGlide(origin.sq, dest.sq, dest.piece);
             if (prevSnapshot[dest.sq] && prevSnapshot[dest.sq][0] !== dest.piece[0]) {
               detectedCaptureSq = dest.sq;
+              detectedCaptureCode = prevSnapshot[dest.sq];
             }
           }
         }
       }
     }
 
-    if (detectedCaptureSq) {
+    let captureTimer: number | undefined;
+    if (detectedCaptureSq && detectedCaptureCode) {
+      const [capColor, capType] = detectedCaptureCode.split('-') as [Color, PieceSymbol];
+      const capGrid = squareToGridColRow(detectedCaptureSq, flipped);
       setCaptureRippleSq(detectedCaptureSq);
+      setCaptureGhost({
+        key: `cap-${seq}-${detectedCaptureSq}`,
+        sq: detectedCaptureSq,
+        col: capGrid.col,
+        row: capGrid.row,
+        color: capColor,
+        type: capType,
+      });
       setImpactTick((t) => t + 1);
-      window.setTimeout(() => setCaptureRippleSq((cur) => (cur === detectedCaptureSq ? null : cur)), 340);
+      captureTimer = window.setTimeout(() => {
+        setCaptureRippleSq((cur) => (cur === detectedCaptureSq ? null : cur));
+        setCaptureGhost((cur) => (cur?.key === `cap-${seq}-${detectedCaptureSq}` ? null : cur));
+      }, Math.max(320, durationMs));
     }
 
-    if (Object.keys(offsets).length > 0) {
-      setGlideOffsets(offsets);
-      setGlideEngaged(false);
-      let raf2 = 0;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setGlideEngaged(true);
-        });
-      });
-      const clearTimer = window.setTimeout(() => {
-        setGlideOffsets({});
-        setGlideEngaged(false);
-      }, durationMs + 40);
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        if (raf2) window.cancelAnimationFrame(raf2);
-        window.clearTimeout(clearTimer);
-      };
+    let clearTimer: number | undefined;
+    if (nextGlides.length > 0) {
+      setGlidingPieces(nextGlides);
+      const longest = Math.max(...nextGlides.map((g) => g.durationMs));
+      clearTimer = window.setTimeout(() => {
+        setGlidingPieces((curr) => (curr.some((g) => g.key.startsWith(`g-${seq}-`)) ? [] : curr));
+      }, longest + 40);
+    } else {
+      setGlidingPieces([]);
     }
+
+    return () => {
+      if (clearTimer) window.clearTimeout(clearTimer);
+      if (captureTimer) window.clearTimeout(captureTimer);
+    };
   }, [chess, fen, flipped, lastMove, settings.animationSpeed]);
+
+  // Run silky GPU Web Animations API glide on mount before paint
+  useLayoutEffect(() => {
+    if (glidingPieces.length === 0) return;
+    const anims: Animation[] = [];
+    for (const g of glidingPieces) {
+      const el = glideNodeRefs.current.get(g.key);
+      if (!el || typeof el.animate !== 'function') continue;
+      const keyframes: Keyframe[] = g.isKnight
+        ? [
+            {transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0) scale(1)`},
+            {
+              transform: `translate3d(${g.fromDxPct * 0.5}%, ${g.fromDyPct * 0.5}%, 0) scale(1.05)`,
+              offset: 0.5,
+            },
+            {transform: 'translate3d(0%, 0%, 0) scale(1)'},
+          ]
+        : [
+            {transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0)`},
+            {transform: 'translate3d(0%, 0%, 0)'},
+          ];
+      const anim = el.animate(keyframes, {
+        duration: g.durationMs,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'both',
+      });
+      anims.push(anim);
+    }
+    return () => {
+      for (const a of anims) a.cancel();
+    };
+  }, [glidingPieces]);
+
+  // Sync floating drag element immediately when drag begins
+  useLayoutEffect(() => {
+    if (draggingFrom && dragElRef.current) {
+      const {x, y} = dragPosRef.current;
+      dragElRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
+    }
+  }, [draggingFrom]);
 
   // Turn off pen mode if disabled in settings
   useEffect(() => {
@@ -861,8 +983,15 @@ export function InteractiveChessboard({
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (draggingFrom) {
-        setDragPos({x: e.clientX, y: e.clientY});
-        setHoverDropSquare(getSquareFromClient(e.clientX, e.clientY));
+        dragPosRef.current = {x: e.clientX, y: e.clientY};
+        if (dragElRef.current) {
+          dragElRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%) scale(1.12)`;
+        }
+        const sq = getSquareFromClient(e.clientX, e.clientY);
+        if (sq !== hoverDropRef.current) {
+          hoverDropRef.current = sq;
+          setHoverDropSquare(sq);
+        }
       }
       if (rightDragStart) {
         const sq = getSquareFromClient(e.clientX, e.clientY);
@@ -878,10 +1007,16 @@ export function InteractiveChessboard({
       if (draggingFrom) {
         const targetSq = getSquareFromClient(e.clientX, e.clientY);
         if (targetSq && targetSq !== draggingFrom) {
+          lastDragReleaseRef.current = {
+            to: targetSq,
+            x: e.clientX,
+            y: e.clientY,
+            ts: Date.now(),
+          };
           tryCommitMove(draggingFrom, targetSq);
         }
         setDraggingFrom(null);
-        setDragPos(null);
+        hoverDropRef.current = null;
         setHoverDropSquare(null);
       }
 
@@ -1006,7 +1141,8 @@ export function InteractiveChessboard({
         setSelectedSquare(sq);
       }
       setDraggingFrom(sq);
-      setDragPos({x: e.clientX, y: e.clientY});
+      dragPosRef.current = {x: e.clientX, y: e.clientY};
+      hoverDropRef.current = sq;
       setHoverDropSquare(sq);
     } else {
       if (freeMoveMode && onEmptySquareClick && !selectedSquare) {
@@ -1035,7 +1171,10 @@ export function InteractiveChessboard({
 
   const evalLabel = formatEvalDisplay(evalCp, mateIn);
   const draggingPiece = draggingFrom ? chess.get(draggingFrom) : null;
-  const animMs = getAnimationDurationMs(settings.animationSpeed);
+  const glidingTargetSet = useMemo(
+    () => new Set(glidingPieces.map((g) => g.toSq)),
+    [glidingPieces],
+  );
 
   const allArrows = useMemo(() => {
     const handArrows: BoardArrow[] = handLines.map((h) => ({
@@ -1107,8 +1246,8 @@ export function InteractiveChessboard({
 
         {/* 8x8 Chessboard Grid */}
         <div
-          key={resolvedEditFx?.preset && resolvedEditFx.preset !== 'off' ? `fx-${impactTick}-${resolvedEditFx.focusSq ?? ''}` : 'board-shell'}
           ref={boardRef}
+          data-impact={impactTick}
           onContextMenu={(e) => e.preventDefault()}
           className={`relative w-full aspect-square overflow-hidden touch-none ${
             resolvedEditFx?.preset && resolvedEditFx.preset !== 'off' && (resolvedEditFx.isMate || resolvedEditFx.classification === 'brilliant' || captureRippleSq)
@@ -1167,7 +1306,7 @@ export function InteractiveChessboard({
               const isBeingDragged = draggingFrom === sq;
               const isDropHovered = Boolean(draggingFrom && hoverDropSquare === sq);
               const sqBadge = effectiveBadges[sq];
-              const glide = glideOffsets[sq];
+              const isGlidingTarget = glidingTargetSet.has(sq);
               const isDefeatedKing = sqBadge === 'loser';
               const isHudFocus =
                 resolvedEditFx?.preset === 'hud-bracket' &&
@@ -1204,7 +1343,7 @@ export function InteractiveChessboard({
                   {/* Last Move Highlight */}
                   {isLastMove && (
                     <div
-                      className="absolute inset-0 pointer-events-none"
+                      className="absolute inset-0 pointer-events-none animate-last-move"
                       style={{backgroundColor: theme.lastMove}}
                     />
                   )}
@@ -1243,7 +1382,7 @@ export function InteractiveChessboard({
                   {/* Check glow */}
                   {isChecked && (
                     <div
-                      className="absolute inset-0 pointer-events-none animate-check-pulse"
+                      className="absolute inset-0 pointer-events-none animate-check-breathe"
                       style={{
                         background:
                           'radial-gradient(circle, rgba(239,68,68,0.88) 0%, rgba(220,38,38,0.45) 55%, rgba(220,38,38,0) 78%)',
@@ -1338,23 +1477,12 @@ export function InteractiveChessboard({
                     </div>
                   )}
 
-                  {/* GPU-Animated Chess Piece */}
-                  {piece && !isBeingDragged && !isPieceBlindfolded && !isFogHidden && (
+                  {/* Static Chess Piece (hidden while actively dragged or gliding on overlay) */}
+                  {piece && !isBeingDragged && !isGlidingTarget && !isPieceBlindfolded && !isFogHidden && (
                     <div
-                      className={`w-[84%] h-[84%] relative pointer-events-none ${
-                        glide ? 'z-25' : 'z-10'
+                      className={`w-[84%] h-[84%] relative pointer-events-none z-10 transition-transform duration-200 ease-out ${
+                        isSelected ? 'scale-[1.03]' : ''
                       } ${isDefeatedKing ? 'animate-checkmate-tilt' : ''}`}
-                      style={{
-                        transform: glide
-                          ? glideEngaged
-                            ? 'translate3d(0%, 0%, 0)'
-                            : `translate3d(${glide.dx}%, ${glide.dy}%, 0)`
-                          : undefined,
-                        transitionProperty: glide ? 'transform' : undefined,
-                        transitionDuration: glide && glideEngaged ? `${animMs}ms` : '0ms',
-                        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                        willChange: glide ? 'transform' : undefined,
-                      }}
                     >
                       <PieceSvg
                         type={piece.type}
@@ -1372,9 +1500,9 @@ export function InteractiveChessboard({
                     !duckPlacementPending && (
                       <div className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none">
                         {piece && !isFogHidden ? (
-                          <div className="w-[86%] h-[86%] rounded-full border-[4px] border-black/25" />
+                          <div className="w-[86%] h-[86%] rounded-full border-[4px] border-black/25 animate-dot-pop" />
                         ) : (
-                          <div className="w-[30%] h-[30%] rounded-full bg-black/25" />
+                          <div className="w-[30%] h-[30%] rounded-full bg-black/25 animate-dot-pop" />
                         )}
                       </div>
                     )}
@@ -1389,6 +1517,59 @@ export function InteractiveChessboard({
               );
             })}
           </div>
+
+          {/* Captured Piece Fade-Out Ghost */}
+          {captureGhost && blindfoldMode !== 'empty' && (
+            <div
+              key={captureGhost.key}
+              className="absolute pointer-events-none z-15 flex items-center justify-center animate-capture-fade"
+              style={{
+                left: `${captureGhost.col * 12.5}%`,
+                top: `${captureGhost.row * 12.5}%`,
+                width: '12.5%',
+                height: '12.5%',
+              }}
+            >
+              <div className="w-[84%] h-[84%]">
+                <PieceSvg
+                  type={captureGhost.type}
+                  color={captureGhost.color}
+                  styleId={settings.pieceStyle}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Pixel-Exact GPU Glide Overlay (zero undershoot, zero flash, knight arc lift) */}
+          {glidingPieces.length > 0 && blindfoldMode !== 'empty' && (
+            <div className="absolute inset-0 pointer-events-none z-25">
+              {glidingPieces.map((g) => (
+                <div
+                  key={g.key}
+                  ref={(el) => {
+                    if (el) glideNodeRefs.current.set(g.key, el);
+                    else glideNodeRefs.current.delete(g.key);
+                  }}
+                  className="absolute flex items-center justify-center will-change-transform"
+                  style={{
+                    left: `${g.toCol * 12.5}%`,
+                    top: `${g.toRow * 12.5}%`,
+                    width: '12.5%',
+                    height: '12.5%',
+                    transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0)`,
+                  }}
+                >
+                  <div className="w-[84%] h-[84%] drop-shadow-[0_6px_10px_rgba(0,0,0,0.32)]">
+                    <PieceSvg
+                      type={g.type}
+                      color={g.color}
+                      styleId={settings.pieceStyle}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* TikTok Fork & Check Crimson Laser Beams Overlay */}
           {resolvedEditFx?.preset === 'fork-laser' &&
@@ -1568,7 +1749,7 @@ export function InteractiveChessboard({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute w-[12.5%] bg-[#F8FAFC] dark:bg-[#262421] rounded-md shadow-2xl border border-[#D4A135]/70 overflow-hidden flex flex-col items-center animate-toast-in"
+                className="absolute w-[12.5%] bg-[#F8FAFC] dark:bg-[#262421] rounded-md shadow-2xl border border-[#D4A135]/70 overflow-hidden flex flex-col items-center animate-promo-pop"
                 style={{
                   left: `${promotionAnchor.col * 12.5}%`,
                   ...(promotionAnchor.fromTop ? {top: 0} : {bottom: 0}),
@@ -1675,11 +1856,14 @@ export function InteractiveChessboard({
         </div>
       )}
 
-      {/* Floating Dragged Piece (Chess.com Lifted Scale) */}
-      {draggingPiece && dragPos && blindfoldMode !== 'empty' && (
+      {/* Zero-Rerender 120fps Floating Dragged Piece */}
+      {draggingPiece && blindfoldMode !== 'empty' && (
         <div
-          className="fixed z-50 pointer-events-none w-16 h-16 sm:w-20 sm:h-20 -translate-x-1/2 -translate-y-1/2 scale-110 drop-shadow-[0_12px_20px_rgba(0,0,0,0.55)]"
-          style={{left: dragPos.x, top: dragPos.y}}
+          ref={dragElRef}
+          className="fixed left-0 top-0 z-50 pointer-events-none w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_14px_24px_rgba(0,0,0,0.58)] will-change-transform"
+          style={{
+            transform: `translate3d(${dragPosRef.current.x}px, ${dragPosRef.current.y}px, 0) translate(-50%, -50%) scale(1.12)`,
+          }}
         >
           <PieceSvg
             type={draggingPiece.type}

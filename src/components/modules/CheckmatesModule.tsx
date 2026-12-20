@@ -24,6 +24,7 @@ import {
 import {getEngineMove} from '../../engine/chessEngine';
 import type {BoardArrow, ChessSettings} from '../../types/chess';
 import {describeChessMove} from '../../utils/hintPolicy';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
@@ -147,12 +148,23 @@ export function CheckmatesModule({settings, onOpenAnalysis}: CheckmatesModulePro
         const playerWon = c.turn() !== activeDrill.playerColor;
         setDrillStatus(playerWon ? 'Checkmate! Endgame drill mastered.' : 'You got checkmated — click Reset to try again.');
         playChessSound('gameEnd', settings);
+        notifyApp({
+          kind: playerWon ? 'win' : 'warning',
+          title: playerWon ? `Endgame Mastered: ${activeDrill.title}!` : 'Checkmated in Drill',
+          subtitle: playerWon ? 'Clean technique — try the next drill!' : 'Reset and defend tighter.',
+          push: playerWon,
+        });
       } else {
         setDrillStatus(
           activeDrill.goal === 'hold-draw'
             ? 'Draw held! Defensive endgame mastered.'
             : 'Stalemate / Draw — reset and go for the win!',
         );
+        notifyApp({
+          kind: activeDrill.goal === 'hold-draw' ? 'win' : 'info',
+          title: activeDrill.goal === 'hold-draw' ? 'Draw Held — Drill Mastered!' : 'Stalemate / Draw',
+          subtitle: activeDrill.title,
+        });
       }
       return;
     }
@@ -187,9 +199,20 @@ export function CheckmatesModule({settings, onOpenAnalysis}: CheckmatesModulePro
         setDrillCompleted(true);
         setDrillStatus(`Checkmate (${m.san})! ${activeDrill.title} mastered.`);
         playChessSound('gameEnd', settings);
+        notifyApp({
+          kind: 'win',
+          title: `Checkmate (${m.san})!`,
+          subtitle: `${activeDrill.title} mastered!`,
+          push: true,
+        });
       } else if (c.isDraw() || (activeDrill.goal === 'hold-draw' && drillMovesCount >= 14)) {
         setDrillCompleted(true);
         setDrillStatus('Clean draw held! Endgame objective achieved.');
+        notifyApp({
+          kind: 'win',
+          title: 'Clean Draw Held!',
+          subtitle: `${activeDrill.title} objective achieved.`,
+        });
       }
       return true;
     } catch {
@@ -255,6 +278,11 @@ export function CheckmatesModule({settings, onOpenAnalysis}: CheckmatesModulePro
       setSolvedCount((c) => c + 1);
       setFeedback(`Checkmate (${moved.san})! ${challenge.explanation}`);
       playChessSound('gameEnd', settings);
+      notifyApp({
+        kind: 'win',
+        title: `Checkmate (${moved.san})!`,
+        subtitle: challenge.explanation,
+      });
       return true;
     }
 
@@ -262,6 +290,11 @@ export function CheckmatesModule({settings, onOpenAnalysis}: CheckmatesModulePro
     setFeedback(
       `${moved.san} is not checkmate. Remember: checkmate must attack the King AND leave zero legal escapes, blocks, or captures!`,
     );
+    notifyApp({
+      kind: 'warning',
+      title: `Not Checkmate (${moved.san})`,
+      subtitle: 'Leave zero legal escapes, blocks, or captures.',
+    });
     return false;
   };
 

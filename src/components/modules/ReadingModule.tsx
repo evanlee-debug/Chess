@@ -25,6 +25,7 @@ import {
   type FreeLibraryBook,
 } from '../../catalog/readingLibrary';
 import type {ChessSettings, ReligionId} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {getReligionBrand, RELIGION_OPTIONS} from '../../utils/religionBrand';
 
 interface GutendexSearchBook {
@@ -204,14 +205,27 @@ export function ReadingModule({
   const handleMarkDailyComplete = () => {
     setCompletedToday(true);
     onReadDaily?.();
+    notifyApp({
+      kind: 'streak',
+      title: 'Daily Reading Complete!',
+      subtitle: 'Great habit — your reading streak is saved.',
+    });
   };
 
   const toggleSavedBook = (gutenbergId: number) => {
-    setSavedIds((prev) =>
-      prev.includes(gutenbergId)
+    setSavedIds((prev) => {
+      const removing = prev.includes(gutenbergId);
+      notifyApp({
+        kind: removing ? 'info' : 'correct',
+        title: removing ? 'Bookmark Removed' : 'Book Saved to Library',
+        subtitle: removing
+          ? 'Removed from your Saved tab.'
+          : 'Find it anytime in your Saved filter.',
+      });
+      return removing
         ? prev.filter((id) => id !== gutenbergId)
-        : [gutenbergId, ...prev].slice(0, 50),
-    );
+        : [gutenbergId, ...prev].slice(0, 50);
+    });
   };
 
   const openBookReader = async (

@@ -17,6 +17,7 @@ import {
   type VariantState,
 } from '../../engine/variants';
 import type {ArchivedGame, ChessSettings, VariantType} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
 import {type CustomBoardMove, InteractiveChessboard} from '../InteractiveChessboard';
@@ -80,6 +81,17 @@ export function VariantsModule({
     (winner: 'w' | 'b' | 'draw', reason: string) => {
       setOutcome({winner, reason});
       playChessSound('gameEnd', settings);
+      notifyApp({
+        kind: winner === 'w' ? 'win' : winner === 'draw' ? 'info' : 'warning',
+        title:
+          winner === 'w'
+            ? `White Wins (${activeCatalogMeta.name})!`
+            : winner === 'b'
+              ? `Black Wins (${activeCatalogMeta.name})`
+              : `${activeCatalogMeta.name} Draw`,
+        subtitle: reason,
+        push: winner === 'w',
+      });
       onSaveArchive({
         id: `var-${Date.now()}`,
         date: new Date().toLocaleDateString(),

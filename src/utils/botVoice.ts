@@ -2,7 +2,7 @@ import type {BotProfile} from '../types/chess';
 
 const VOICE_STORAGE_KEY = 'chess-church-bot-voice-v1';
 const MAX_AUDIO_CACHE = 48;
-const SERVER_TTS_COOLDOWN_MS = 10 * 60 * 1000;
+const SERVER_TTS_COOLDOWN_MS = 2 * 60 * 1000;
 
 const audioCache = new Map<string, string>();
 let currentAudio: HTMLAudioElement | null = null;
@@ -11,6 +11,7 @@ let pendingSpeechTimer: number | null = null;
 let playbackSeq = 0;
 let serverTtsCooldownUntil = 0;
 let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesWaiters: Array<(voices: SpeechSynthesisVoice[]) => void> = [];
 
 function refreshSpeechVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -18,11 +19,33 @@ function refreshSpeechVoices(): SpeechSynthesisVoice[] {
     const list = window.speechSynthesis.getVoices();
     if (list.length > 0) {
       cachedVoices = list;
+      if (voicesWaiters.length > 0) {
+        const waiters = voicesWaiters.splice(0, voicesWaiters.length);
+        for (const fn of waiters) fn(list);
+      }
     }
   } catch {
     // ignore speech engine errors
   }
   return cachedVoices;
+}
+
+function getVoicesReady(timeoutMs = 350): Promise<SpeechSynthesisVoice[]> {
+  const existing = refreshSpeechVoices();
+  if (existing.length > 0) return Promise.resolve(existing);
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return Promise.resolve([]);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (voices: SpeechSynthesisVoice[]) => {
+      if (settled) return;
+      settled = true;
+      resolve(voices);
+    };
+    voicesWaiters.push(done);
+    window.setTimeout(() => done(refreshSpeechVoices()), timeoutMs);
+  });
 }
 
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -117,7 +140,6 @@ export function normalizeChessTextForSpeech(raw: string): string {
     },
   );
 
-  // Pawn captures like exf5 or d4+
   text = text.replace(
     /\b([a-h])x([a-h][1-8])(\+|#)?\b/g,
     (_m, file: string, sq: string, chk?: string) =>
@@ -133,6 +155,7 @@ const FEMALE_BOT_IDS = new Set([
   'bot-sister-sara',
   'bot-humpy',
   'bot-coach-tania',
+  'bot-tania',
   'bot-queen-esther',
   'bot-deborah',
   'bot-ruth',
@@ -197,6 +220,10 @@ const FEMALE_BOT_IDS = new Set([
   'bot-blindfold-mae',
   'bot-hou-yifan',
   'bot-sara-khadem',
+  'bot-assaubayeva',
+  'bot-dina-belenkaya',
+  'bot-anna-cramling',
+  'bot-anna-rudolf',
   'bot-naomi-osaka',
   'bot-maya-moore',
   'bot-pokimane',
@@ -205,23 +232,47 @@ const FEMALE_BOT_IDS = new Set([
   'bot-fuslie',
   'bot-tina',
   'bot-clairo',
-  'bot-elo-8',
-  'bot-elo-50',
-  'bot-elo-150',
-  'bot-elo-200',
   'bot-wangari-maathai',
   'bot-florence-nightingale',
-  'bot-deborah',
   'bot-aunt-passant',
   'bot-cassie-ling',
 ]);
+
+function hashBotId(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 function getPersonaVoiceStyle(bot: BotProfile): {
   gender: 'female' | 'male' | 'youth' | 'cat';
   rate: number;
   pitch: number;
+  preferredLocale: string | null;
+  hash: number;
 } {
   const id = bot.id;
+  const hash = hashBotId(`${id}:${bot.name}`);
+  const microRate = ((hash % 9) - 4) * 0.025; // -0.10 to +0.10
+  const microPitch = (((hash >> 4) % 9) - 4) * 0.03; // -0.12 to +0.12
+
+  const cc = (bot.countryCode || '').toUpperCase();
+  const preferredLocale =
+    cc === 'GB' || cc === 'IE' || cc === 'SC'
+      ? 'en-GB'
+      : cc === 'AU' || cc === 'NZ'
+        ? 'en-AU'
+        : cc === 'IN' || cc === 'PK' || cc === 'LK' || cc === 'BD'
+          ? 'en-IN'
+          : cc === 'ZA'
+            ? 'en-ZA'
+            : cc === 'US' || cc === 'CA'
+              ? 'en-US'
+              : null;
+
   if (
     id === 'bot-mittens' ||
     id === 'bot-scaredy-cat' ||
@@ -230,18 +281,31 @@ function getPersonaVoiceStyle(bot: BotProfile): {
   ) {
     return {
       gender: 'cat',
-      rate: id === 'bot-angry-cat' ? 1.14 : 1.05,
-      pitch: id === 'bot-angry-cat' ? 1.24 : 1.32,
+      rate: id === 'bot-angry-cat' ? 1.15 : id === 'bot-scaredy-cat' ? 1.08 : 1.03,
+      pitch: id === 'bot-angry-cat' ? 1.24 : id === 'bot-scaredy-cat' ? 1.42 : 1.32,
+      preferredLocale,
+      hash,
     };
   }
   if (id === 'bot-mr-grumpers') {
-    return {gender: 'male', rate: 0.92, pitch: 0.84};
+    return {gender: 'male', rate: 0.9, pitch: 0.8, preferredLocale, hash};
   }
-  if (FEMALE_BOT_IDS.has(id)) {
+  if (
+    FEMALE_BOT_IDS.has(id) ||
+    /\b(queen|lady|sister|mother|aunt|woman|girl|female|wgm|wim|joan|mary|anna|dina|tania|sara|judit|maya|rosa|frida|marie|ada|claire|isla|wendy|elani|mulan|humpy|mirabai|esther|ruth|deborah|miriam|khadija|fatima|nzinga|cleopatra|sacagawea|sojourner|harriet|florence|wangari|wilma|murasaki|malala|sor juana|bibisara|hou yifan)\b/i.test(
+      bot.name,
+    )
+  ) {
+    const baseRate =
+      id === 'bot-botez' || id === 'bot-coach-claire' || id === 'bot-assaubayeva' ? 1.07 : 0.98;
+    const basePitch =
+      id === 'bot-mother-anna' || id === 'bot-aunt-passant' ? 0.98 : 1.12;
     return {
       gender: 'female',
-      rate: id === 'bot-botez' || id === 'bot-coach-claire' ? 1.08 : 0.99,
-      pitch: id === 'bot-mother-anna' ? 1.02 : 1.14,
+      rate: Math.max(0.84, Math.min(1.22, baseRate + microRate * 0.6)),
+      pitch: Math.max(0.88, Math.min(1.36, basePitch + microPitch * 0.8)),
+      preferredLocale,
+      hash,
     };
   }
   if (
@@ -250,19 +314,39 @@ function getPersonaVoiceStyle(bot: BotProfile): {
     id === 'bot-hikaru' ||
     id === 'bot-gotham' ||
     id === 'bot-coach-levy' ||
-    id === 'bot-coach-chessbrah'
+    id === 'bot-coach-chessbrah' ||
+    id === 'bot-chessbrah' ||
+    id === 'bot-ludwig' ||
+    id === 'bot-xqc' ||
+    id === 'bot-mrbeast' ||
+    id === 'bot-mark-rober'
   ) {
-    return {gender: 'male', rate: 1.1, pitch: 1.03};
+    return {
+      gender: 'male',
+      rate: Math.max(0.95, Math.min(1.24, 1.11 + microRate * 0.5)),
+      pitch: Math.max(0.9, Math.min(1.18, 1.02 + microPitch * 0.7)),
+      preferredLocale,
+      hash,
+    };
   }
   if (
     id === 'bot-wayne' ||
     id === 'bot-juan' ||
     id === 'bot-filip' ||
+    id === 'bot-sindarov' ||
+    id === 'bot-gukesh' ||
+    id === 'bot-praggnanandhaa' ||
     id.startsWith('bot-elo-') ||
     id === 'bot-martin' ||
     id === 'bot-mateo'
   ) {
-    return {gender: 'youth', rate: 1.06, pitch: 1.12};
+    return {
+      gender: 'youth',
+      rate: Math.max(0.92, Math.min(1.2, 1.06 + microRate * 0.6)),
+      pitch: Math.max(0.98, Math.min(1.26, 1.12 + microPitch * 0.6)),
+      preferredLocale,
+      hash,
+    };
   }
   if (
     id === 'bot-jesus' ||
@@ -270,47 +354,76 @@ function getPersonaVoiceStyle(bot: BotProfile): {
     id === 'bot-noah' ||
     id === 'bot-nuh' ||
     id === 'bot-buddha' ||
+    id === 'bot-thich-nhat-hanh' ||
     id === 'bot-nelson-mandela' ||
-    id === 'bot-coach-mandela' ||
-    id === 'bot-gandhi' ||
-    id === 'bot-coach-gandhi'
+    id === 'bot-gandhi'
   ) {
-    return {gender: 'male', rate: 0.93, pitch: 0.93};
+    return {gender: 'male', rate: 0.91, pitch: 0.9, preferredLocale, hash};
   }
   if (
     id === 'bot-elder-joseph' ||
     id === 'bot-sitting-bull' ||
     id === 'bot-chief-seattle' ||
+    id === 'bot-black-elk' ||
     id === 'bot-moses' ||
     id === 'bot-archangel-michael' ||
-    id === 'bot-wally'
+    id === 'bot-pastor-roy' ||
+    id === 'bot-coach-pastor' ||
+    id === 'bot-turk'
   ) {
-    return {gender: 'male', rate: 0.9, pitch: 0.85};
+    return {
+      gender: 'male',
+      rate: Math.max(0.8, Math.min(1.0, 0.88 + microRate * 0.4)),
+      pitch: Math.max(0.72, Math.min(0.96, 0.82 + microPitch * 0.5)),
+      preferredLocale,
+      hash,
+    };
   }
-  return {gender: 'male', rate: 1.0, pitch: 0.97};
+  return {
+    gender: 'male',
+    rate: Math.max(0.85, Math.min(1.18, 0.99 + microRate)),
+    pitch: Math.max(0.78, Math.min(1.16, 0.96 + microPitch)),
+    preferredLocale,
+    hash,
+  };
 }
 
 function selectEnglishVoice(
   voices: SpeechSynthesisVoice[],
-  gender: 'female' | 'male' | 'youth' | 'cat',
+  style: ReturnType<typeof getPersonaVoiceStyle>,
 ): SpeechSynthesisVoice | null {
   if (voices.length === 0) return null;
   const englishVoices = voices.filter((v) => /^en[-_]/i.test(v.lang) || v.lang === 'en');
   const pool = englishVoices.length > 0 ? englishVoices : voices;
 
   const femaleHints =
-    /(samantha|victoria|karen|moira|tessa|fiona|veena|zira|aria|jenny|sonia|libby|female|google us english|google uk english female)/i;
+    /(samantha|victoria|karen|moira|tessa|fiona|veena|zira|aria|jenny|sonia|libby|susan|hazel|catherine|allison|ava|female|google uk english female|google us english)/i;
   const maleHints =
-    /(daniel|alex|fred|oliver|george|arthur|david|mark|guy|ryan|male|google uk english male)/i;
+    /(daniel|alex|fred|oliver|george|arthur|david|mark|guy|ryan|aaron|nathan|tom|lee|rishi|james|male|google uk english male)/i;
 
-  if (gender === 'female' || gender === 'cat') {
-    const match = pool.find((v) => femaleHints.test(v.name));
-    if (match) return match;
-  } else if (gender === 'male') {
-    const match = pool.find((v) => maleHints.test(v.name));
-    if (match) return match;
+  const matchesGender = (v: SpeechSynthesisVoice) =>
+    style.gender === 'female' || style.gender === 'cat'
+      ? femaleHints.test(v.name)
+      : maleHints.test(v.name);
+
+  let candidates = pool.filter(matchesGender);
+  if (candidates.length === 0) {
+    candidates = pool;
   }
-  return pool[0] ?? null;
+
+  // Prefer country-matching English accent when available on the device
+  if (style.preferredLocale) {
+    const localePrefix = style.preferredLocale.toLowerCase();
+    const localeMatches = candidates.filter((v) =>
+      v.lang.replace('_', '-').toLowerCase().startsWith(localePrefix),
+    );
+    if (localeMatches.length > 0) {
+      return localeMatches[style.hash % localeMatches.length];
+    }
+  }
+
+  // Distribute deterministically across ALL matching voices so every bot sounds distinct
+  return candidates[style.hash % candidates.length] ?? pool[0] ?? null;
 }
 
 function speakWithBrowserSpeech(
@@ -322,27 +435,72 @@ function speakWithBrowserSpeech(
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   const style = getPersonaVoiceStyle(bot);
 
-  // Brief yield after speechSynthesis.cancel() so Chromium engines reliably play the next utterance.
   pendingSpeechTimer = window.setTimeout(() => {
     pendingSpeechTimer = null;
     if (seq !== playbackSeq) return;
-    try {
-      const voices = refreshSpeechVoices();
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      const voice = selectEnglishVoice(voices, style.gender);
-      if (voice) utterance.voice = voice;
-      utterance.lang = voice?.lang || 'en-US';
-      utterance.rate = style.rate;
-      utterance.pitch = style.pitch;
-      utterance.volume = Math.max(0.15, Math.min(1, volume));
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // ignore speech synthesis runtime failures
-    }
-  }, 55);
+    void (async () => {
+      try {
+        const voices = await getVoicesReady(350);
+        if (seq !== playbackSeq) return;
+
+        // Fix Chromium speechSynthesis stuck in paused state after cancel/tab-switch
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch {
+          // ignore
+        }
+
+        const utterance = new SpeechSynthesisUtterance(spokenText);
+        const voice = selectEnglishVoice(voices, style);
+        if (voice) utterance.voice = voice;
+        utterance.lang = voice?.lang || style.preferredLocale || 'en-US';
+        utterance.rate = style.rate;
+        utterance.pitch = style.pitch;
+        utterance.volume = Math.max(0.15, Math.min(1, volume));
+        utterance.onend = () => {
+          // clean completion
+        };
+        utterance.onerror = () => {
+          // retry once without forcing a specific voice in case OS voice failed
+          if (seq !== playbackSeq || !voice) return;
+          try {
+            const fallbackUtterance = new SpeechSynthesisUtterance(spokenText);
+            fallbackUtterance.lang = 'en-US';
+            fallbackUtterance.rate = style.rate;
+            fallbackUtterance.pitch = style.pitch;
+            fallbackUtterance.volume = Math.max(0.15, Math.min(1, volume));
+            window.speechSynthesis.speak(fallbackUtterance);
+          } catch {
+            // ignore
+          }
+        };
+
+        window.speechSynthesis.speak(utterance);
+        // Second resume tick avoids silent queue bugs on Safari & Chrome desktop
+        window.setTimeout(() => {
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch {
+            // ignore
+          }
+        }, 40);
+      } catch {
+        // ignore speech synthesis runtime failures
+      }
+    })();
+  }, 60);
 }
 
-function playDataUrl(dataUrl: string, seq: number, volume = 0.94): void {
+function playDataUrl(
+  dataUrl: string,
+  seq: number,
+  volume: number,
+  onFallback: () => void,
+): void {
   if (seq !== playbackSeq) return;
   const audio = new Audio(dataUrl);
   audio.volume = Math.max(0.1, Math.min(1, volume));
@@ -352,9 +510,16 @@ function playDataUrl(dataUrl: string, seq: number, volume = 0.94): void {
       currentAudio = null;
     }
   };
+  audio.onerror = () => {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      onFallback();
+    }
+  };
   void audio.play().catch(() => {
     if (currentAudio === audio) {
       currentAudio = null;
+      onFallback();
     }
   });
 }
@@ -386,7 +551,9 @@ export function speakBotLine(
   const cacheKey = `${bot.id}::${spokenText}`;
   const cached = audioCache.get(cacheKey);
   if (cached) {
-    playDataUrl(cached, seq, volume);
+    playDataUrl(cached, seq, volume, () =>
+      speakWithBrowserSpeech(spokenText, bot, seq, volume),
+    );
     return;
   }
 
@@ -439,7 +606,9 @@ export function speakBotLine(
       const mimeType = data.mimeType || 'audio/wav';
       const dataUrl = `data:${mimeType};base64,${data.audioBase64}`;
       cacheAudioDataUrl(cacheKey, dataUrl);
-      playDataUrl(dataUrl, seq, volume);
+      playDataUrl(dataUrl, seq, volume, () =>
+        speakWithBrowserSpeech(spokenText, bot, seq, volume),
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (seq === playbackSeq) {

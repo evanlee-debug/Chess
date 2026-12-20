@@ -157,35 +157,91 @@ import botMechanicalTurk from '../assets/images/chesscom_avatars/bot_mechanical_
 import botRedKnight from '../assets/images/chesscom_avatars/bot_red_knight.png';
 import botBackrank from '../assets/images/chesscom_avatars/bot_backrank.png';
 
+import scaredyCatGen from '../assets/images/scaredy_cat_portrait_1797780038047.jpg';
+import angryCatGen from '../assets/images/angry_cat_portrait_1797780039404.jpg';
+import catspawGen from '../assets/images/catspaw_portrait_1797780038888.jpg';
+import sindarovGen from '../assets/images/sindarov_coach_portrait_1797780038902.jpg';
+import assaubayevaGen from '../assets/images/assaubayeva_portrait_1797780039111.jpg';
+import wittyCoachGen from '../assets/images/witty_coach_portrait_1797780040032.jpg';
+import pastorCoachGen from '../assets/images/pastor_coach_portrait_1797780039761.jpg';
+import levyRozmanAlt from '../assets/images/portraits/levy_rozman.jpg';
+import alexandraBotezAlt from '../assets/images/portraits/alexandra_botez.jpg';
+import manHatArt from '../assets/images/portraits/man_hat_art.jpg';
+import agathaChesscom from '../assets/images/chesscom_avatars/bot_agatha_chesscom.png';
+import houYifanChesscom from '../assets/images/chesscom_avatars/bot_hou_yifan_chesscom.png';
+import davidHowellChesscom from '../assets/images/portraits/david_howell_chesscom.jpg';
+import robertHessChesscom from '../assets/images/portraits/robert_hess_chesscom.jpg';
+import benjaminBokChesscom from '../assets/images/portraits/benjamin_bok_chesscom.jpg';
+import dinaBelenkayaChesscom from '../assets/images/portraits/dina_belenkaya_chesscom.jpg';
+import chessbrahChesscom from '../assets/images/portraits/chessbrah_chesscom.png';
+import coachBenImg from '../assets/images/chesscom_avatars/coach_ben.png';
+import coachDanyaImg from '../assets/images/chesscom_avatars/coach_danya.png';
+import coachAnnaImg from '../assets/images/chesscom_avatars/coach_anna.png';
+import coachMaeImg from '../assets/images/chesscom_avatars/coach_mae.png';
+import coachNadiaImg from '../assets/images/chesscom_avatars/coach_nadia.png';
+import coachSloaneImg from '../assets/images/chesscom_avatars/coach_sloane.png';
+import coachRubenImg from '../assets/images/chesscom_avatars/coach_ruben.png';
+import coachCalvinImg from '../assets/images/chesscom_avatars/coach_calvin.png';
+import coachDanteImg from '../assets/images/chesscom_avatars/coach_dante.png';
+import coachDrCanImg from '../assets/images/chesscom_avatars/coach_drcan.png';
+import coachJuditImg from '../assets/images/chesscom_avatars/coach_judit.png';
+import coachVishyImg from '../assets/images/chesscom_avatars/coach_vishy.png';
+import botCheckeredImg from '../assets/images/chesscom_avatars/bot_checkered.png';
+import botFhorkImg from '../assets/images/chesscom_avatars/bot_fhork.png';
+import botGrookImg from '../assets/images/chesscom_avatars/bot_grook.png';
+import botGothamPawnImg from '../assets/images/chesscom_avatars/bot_gotham_pawn.png';
+import botBlindfoldMaeImg from '../assets/images/chesscom_avatars/bot_vis_mae_blind.png';
+import botBlindfoldDanteImg from '../assets/images/chesscom_avatars/bot_vis_dante_blind.png';
+import botHikaruAlohaImg from '../assets/images/chesscom_avatars/bot_hikaru_aloha.png';
+import botLudwigImg from '../assets/images/chesscom_avatars/bot_ludwig.png';
+import botMrBeastImg from '../assets/images/chesscom_avatars/bot_mrbeast.png';
+import botMarkRoberImg from '../assets/images/chesscom_avatars/bot_mark_rober.png';
+import botPokimaneImg from '../assets/images/chesscom_avatars/bot_pokimane.png';
+import botXqcImg from '../assets/images/chesscom_avatars/bot_xqc.png';
+import botSonicfoxImg from '../assets/images/chesscom_avatars/bot_sonicfox.png';
+import botAokiImg from '../assets/images/chesscom_avatars/bot_musician_aoki.png';
+import botLogicImg from '../assets/images/chesscom_avatars/bot_musician_logic.png';
+import botNewcomer1Img from '../assets/images/chesscom_avatars/bot_newcomer_1.png';
+import botNewcomer2Img from '../assets/images/chesscom_avatars/bot_newcomer_2.png';
+import botNewcomer3Img from '../assets/images/chesscom_avatars/bot_newcomer_3.png';
+import botDarksuitImg from '../assets/images/chesscom_avatars/bot_darksuit.png';
+import botPersonalitySuitImg from '../assets/images/chesscom_avatars/bot_personality_suit.png';
+import botTopSuitImg from '../assets/images/chesscom_avatars/bot_top_suit.png';
+import xuanzangArt from '../assets/images/portraits/xuanzang_art.jpg';
+import nagarjunaArt from '../assets/images/portraits/nagarjuna_art.jpg';
+import milarepaArt from '../assets/images/portraits/milarepa_art.jpg';
+import ranjitSinghArt from '../assets/images/portraits/ranjit_singh_art.jpg';
+import guruArjanArt from '../assets/images/portraits/guru_arjan_art.jpg';
+
 export const BOT_PORTRAIT_URLS: Record<string, string> = {
   'bot-witty-alien': wittyAlien,
-  'bot-coach-witty': wittyAlien,
+  'bot-coach-witty': wittyCoachGen,
   'bot-gotham': gothamChess,
-  'bot-coach-levy': gothamChess,
+  'bot-coach-levy': levyRozmanAlt,
   'bot-hikaru': hikaruNakamura,
   'bot-magnus': magnusCarlsen,
   'bot-eric-rosen': ericRosen,
   'bot-botez': alexandraBotez,
-  'bot-coach-claire': alexandraBotez,
+  'bot-coach-claire': alexandraBotezAlt,
   'bot-james-canty': jamesCanty,
   'bot-naroditsky': danielNaroditsky,
   'bot-anna-cramling': annaCramling,
   'bot-anna-rudolf': annaRudolf,
   'bot-mittens': botMittens,
-  'bot-scaredy-cat': botMittens,
-  'bot-catspaw': botMittens,
-  'bot-angry-cat': botMittens,
+  'bot-scaredy-cat': scaredyCatGen,
+  'bot-catspaw': catspawGen,
+  'bot-angry-cat': angryCatGen,
   'bot-mr-grumpers': botIronPawn,
   'bot-martin': boyPortraitArt,
   'bot-wayne': wayneDuveneck,
   'bot-mateo': gentlemanClubArt,
-  'bot-nelson': gentlemanClubArt,
+  'bot-nelson': manHatArt,
   'bot-wendy': girlPortraitArt,
   'bot-isla': ladyClubArt,
-  'bot-elani': ladyClubArt,
+  'bot-elani': agathaChesscom,
   'bot-pastor-roy': pastorRoy,
   'bot-pastor-lewis': pastorRoy,
-  'bot-coach-pastor': pastorRoy,
+  'bot-coach-pastor': pastorCoachGen,
   'bot-mother-anna': blackElderWomanArt,
   'bot-coach-maurice': mauriceAshley,
   'bot-maurice': mauriceAshley,
@@ -334,6 +390,52 @@ export const BOT_PORTRAIT_URLS: Record<string, string> = {
   'bot-red-knight': botRedKnight,
   'bot-backrank': botBackrank,
   'bot-scholar': elderScholarArt,
+  'bot-sindarov': sindarovGen,
+  'bot-assaubayeva': assaubayevaGen,
+  'bot-hou-yifan': houYifanChesscom,
+  'bot-david-howell': davidHowellChesscom,
+  'bot-robert-hess': robertHessChesscom,
+  'bot-benjamin-bok': benjaminBokChesscom,
+  'bot-dina-belenkaya': dinaBelenkayaChesscom,
+  'bot-chessbrah': chessbrahChesscom,
+  'bot-coach-ben': coachBenImg,
+  'bot-coach-danya': coachDanyaImg,
+  'bot-coach-anna': coachAnnaImg,
+  'bot-coach-mae': coachMaeImg,
+  'bot-coach-nadia': coachNadiaImg,
+  'bot-coach-sloane': coachSloaneImg,
+  'bot-coach-ruben': coachRubenImg,
+  'bot-coach-calvin': coachCalvinImg,
+  'bot-coach-dante': coachDanteImg,
+  'bot-coach-drcan': coachDrCanImg,
+  'bot-coach-judit': coachJuditImg,
+  'bot-coach-vishy': coachVishyImg,
+  'bot-checkered-sage': botCheckeredImg,
+  'bot-sir-fork': botFhorkImg,
+  'bot-grook': botGrookImg,
+  'bot-gotham-pawn': botGothamPawnImg,
+  'bot-blindfold-mae': botBlindfoldMaeImg,
+  'bot-blindfold-dante': botBlindfoldDanteImg,
+  'bot-aloha-blitz': botHikaruAlohaImg,
+  'bot-ludwig': botLudwigImg,
+  'bot-mrbeast': botMrBeastImg,
+  'bot-mark-rober': botMarkRoberImg,
+  'bot-pokimane': botPokimaneImg,
+  'bot-xqc': botXqcImg,
+  'bot-sonicfox': botSonicfoxImg,
+  'bot-musician-aoki': botAokiImg,
+  'bot-musician-logic': botLogicImg,
+  'bot-rookie-riley': botNewcomer1Img,
+  'bot-newcomer-kai': botNewcomer2Img,
+  'bot-newcomer-maya': botNewcomer3Img,
+  'bot-velvet-suit': botDarksuitImg,
+  'bot-tactician-tux': botPersonalitySuitImg,
+  'bot-grand-director': botTopSuitImg,
+  'bot-xuanzang': xuanzangArt,
+  'bot-nagarjuna': nagarjunaArt,
+  'bot-milarepa': milarepaArt,
+  'bot-ranjit-singh': ranjitSinghArt,
+  'bot-guru-arjan': guruArjanArt,
   // 5 Founder meme portraits stored in public/assets/aistudio/
   'bot-aunt-passant': '/assets/aistudio/IMG_1275_204f7338.png',
   'bot-cassie-ling': '/assets/aistudio/IMG_1274_84330248.png',

@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
-  BellOff,
   BookOpen,
   Flame,
   Globe2,
@@ -19,9 +18,13 @@ import {AccountGate} from './components/AccountGate';
 import {OfflineIndicator, PWAInstallButton} from './components/AndroidInstallCard';
 import {ChessComBrandLogo, ChessComNavIcon} from './components/ChessComIcons';
 import {CommandPalette} from './components/CommandPalette';
-import {AchievementGlyph, EquippedBadgeTag} from './components/EquippedBadgeTag';
+import {EquippedBadgeTag} from './components/EquippedBadgeTag';
 import {PieceSvg} from './components/PieceSvg';
 import {SettingsDrawer} from './components/SettingsDrawer';
+import {
+  NotificationCenterPopover,
+  TopNotificationOverlay,
+} from './components/TopNotificationOverlay';
 import {WidgetsPanel} from './components/WidgetsPanel';
 import {AnalysisModule} from './components/modules/AnalysisModule';
 import {BotsModule} from './components/modules/BotsModule';
@@ -37,8 +40,10 @@ import {PuzzlesModule} from './components/modules/PuzzlesModule';
 import {ReadingModule} from './components/modules/ReadingModule';
 import {SandboxModule} from './components/modules/SandboxModule';
 import {VariantsModule} from './components/modules/VariantsModule';
-import {signOutAccount} from './firebase';
+import {onAuthStateChanged} from 'firebase/auth';
+import {auth, signOutAccount} from './firebase';
 import {
+  authenticateWithFirebaseToken,
   deleteCustomBotFromAccount,
   deleteCustomLineFromAccount,
   fetchMySession,
@@ -49,9 +54,25 @@ import {
   updateWebsiteProfileDetails,
   type AuthSessionResult,
 } from './services/accountService';
-import {syncLeaderboardToFirestore} from './services/firestoreSync';
 import {
-  dispatchAppNotification,
+  deleteCloudCustomBot,
+  deleteCloudCustomLine,
+  ensureUserCloudProfile,
+  loadUserCloudBundle,
+  saveCloudCustomBot,
+  saveCloudCustomLine,
+  saveCloudGame,
+  saveUserCloudProgress,
+  syncLeaderboardToFirestore,
+} from './services/firestoreSync';
+import {
+  loadNoticeHistory,
+  notifyApp,
+  saveNoticeHistory,
+  subscribeAppNotices,
+  type AppNotice,
+} from './utils/appNotify';
+import {
   loadPushEnabled,
   requestPushPermission,
   savePushEnabled,
@@ -144,15 +165,6 @@ const NAV_ITEMS: Array<{
   {id: 'community', label: 'Ranks & Passports', section: 'Club'},
 ];
 
-interface TopBarNotice {
-  id: string;
-  kind: 'achievement' | 'country' | 'info';
-  title: string;
-  subtitle: string;
-  achievementId?: string;
-  flag?: string;
-}
-
 function loadStorage<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -204,7 +216,9 @@ export default function App() {
   const [widgetsOpen, setWidgetsOpen] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => loadPushEnabled());
-  const [topNotice, setTopNotice] = useState<TopBarNotice | null>(null);
+  const [toasts, setToasts] = useState<AppNotice[]>([]);
+  const [notifHistory, setNotifHistory] = useState<AppNotice[]>(() => loadNoticeHistory());
+  const [notifOpen, setNotifOpen] = useState(false);
   const [archive, setArchive] = useState<ArchivedGame[]>([]);
   const [analysisPgn, setAnalysisPgn] = useState<string | null>(null);
 
@@ -212,7 +226,77 @@ export default function App() {
   const lastSyncedSnapshotRef = useRef<string>('');
   const unlockedRef = useRef<string[]>([]);
   const stampedRef = useRef<string[]>([]);
-  const noticeTimerRef = useRef<number | null>(null);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+
+  const dismissToast = useCallback((id: string) => {
+    const t = toastTimersRef.current.get(id);
+    if (t) {
+      window.clearTimeout(t);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((curr) => curr.filter((item) => item.id !== id));
+  }, []);
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    const unsub = subscribeAppNotices((notice) => {
+      setNotifHistory((prev) => {
+        const next = [notice, ...prev].slice(0, 40);
+        saveNoticeHistory(next);
+        return next;
+      });
+      setToasts((prev) => [...prev.slice(-2), notice]);
+      const ttl =
+        notice.kind === 'win' || notice.kind === 'achievement' || notice.kind === 'country'
+          ? 5800
+          : 4200;
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(notice.id);
+        setToasts((curr) => curr.filter((item) => item.id !== notice.id));
+      }, ttl);
+      timers.set(notice.id, timer);
+    });
+    return () => {
+      unsub();
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const unreadNotifCount = useMemo(
+    () => notifHistory.filter((n) => !n.read).length,
+    [notifHistory],
+  );
+
+  const handleMarkAllNotifsRead = useCallback(() => {
+    setNotifHistory((prev) => {
+      const next = prev.map((n) => (n.read ? n : {...n, read: true}));
+      saveNoticeHistory(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearNotifs = useCallback(() => {
+    setNotifHistory([]);
+    saveNoticeHistory([]);
+  }, []);
+
+  const handleToggleNotifCenter = useCallback(() => {
+    setNotifOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setNotifHistory((curr) => {
+          if (curr.every((n) => n.read)) return curr;
+          const marked = curr.map((n) => (n.read ? n : {...n, read: true}));
+          saveNoticeHistory(marked);
+          return marked;
+        });
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     unlockedRef.current = unlockedAchievements;
@@ -222,52 +306,27 @@ export default function App() {
     stampedRef.current = stampedCountries;
   }, [stampedCountries]);
 
-  const showTopNotice = useCallback(
-    (notice: Omit<TopBarNotice, 'id'>, alsoPush = false) => {
-      const id = `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setTopNotice({...notice, id});
-      if (noticeTimerRef.current) {
-        window.clearTimeout(noticeTimerRef.current);
-      }
-      noticeTimerRef.current = window.setTimeout(() => {
-        setTopNotice((curr) => (curr?.id === id ? null : curr));
-      }, 6500);
+  const unlockAchievements = useCallback((ids: string[]) => {
+    if (!ids || ids.length === 0) return;
+    const validNew = ids.filter(
+      (id) => Boolean(ACHIEVEMENT_MAP[id]) && !unlockedRef.current.includes(id),
+    );
+    if (validNew.length === 0) return;
 
-      if (alsoPush && pushEnabled) {
-        void dispatchAppNotification({
-          title: notice.title,
-          body: notice.subtitle,
-          tag: notice.kind,
-        });
-      }
-    },
-    [pushEnabled],
-  );
-
-  const unlockAchievements = useCallback(
-    (ids: string[]) => {
-      if (!ids || ids.length === 0) return;
-      const validNew = ids.filter(
-        (id) => Boolean(ACHIEVEMENT_MAP[id]) && !unlockedRef.current.includes(id),
-      );
-      if (validNew.length === 0) return;
-
-      const merged = Array.from(new Set([...unlockedRef.current, ...validNew]));
-      unlockedRef.current = merged;
-      setUnlockedAchievements(merged);
-      const first = ACHIEVEMENT_MAP[validNew[0]];
-      showTopNotice(
-        {
-          kind: 'achievement',
-          title: `Achievement Unlocked: ${first.title}`,
-          subtitle: `Badge earned: ${first.badgeLabel}`,
-          achievementId: validNew[0],
-        },
-        true,
-      );
-    },
-    [showTopNotice],
-  );
+    const merged = Array.from(new Set([...unlockedRef.current, ...validNew]));
+    unlockedRef.current = merged;
+    setUnlockedAchievements(merged);
+    const first = ACHIEVEMENT_MAP[validNew[0]];
+    notifyApp({
+      kind: 'achievement',
+      title: `Achievement Unlocked: ${first.title}`,
+      subtitle: `Badge earned: ${first.badgeLabel}`,
+      achievementId: validNew[0],
+      actionLabel: 'Equip',
+      actionType: 'equip',
+      push: true,
+    });
+  }, []);
 
   const handleCountryStamped = useCallback(
     (countryCode: string, countryName: string) => {
@@ -279,15 +338,15 @@ export default function App() {
       setStampedCountries(merged);
 
       const flag = countryCodeToFlag(code);
-      showTopNotice(
-        {
-          kind: 'country',
-          title: `${flag} ${countryName} Passport Stamped!`,
-          subtitle: `${merged.length} ${merged.length === 1 ? 'nation' : 'nations'} stamped in your World Passport`,
-          flag,
-        },
-        true,
-      );
+      notifyApp({
+        kind: 'country',
+        title: `${flag} ${countryName} Passport Stamped!`,
+        subtitle: `${merged.length} ${merged.length === 1 ? 'nation' : 'nations'} stamped in your World Passport`,
+        flag,
+        actionLabel: 'Passports',
+        actionType: 'passports',
+        push: true,
+      });
 
       const earned: string[] = [];
       if (merged.length >= 1) earned.push('country-stamp-1');
@@ -304,7 +363,7 @@ export default function App() {
         }
       }
     },
-    [showTopNotice],
+    [],
   );
 
   // Apply active UI theme, sync document title to active religion brand, and cache preferences
@@ -335,7 +394,7 @@ export default function App() {
     document.title = `${brand.appName} — Interactive Chess Platform`;
   }, [settings]);
 
-  // Debounced account progress sync to website server + optional Firestore public leaderboard mirror
+  // Debounced account progress sync to server + Firestore cloud + password-free browser snapshot
   useEffect(() => {
     if (!authToken || !accountProfile || hydratedUidRef.current !== accountProfile.uid) {
       return;
@@ -354,6 +413,42 @@ export default function App() {
 
     const timer = window.setTimeout(() => {
       lastSyncedSnapshotRef.current = nextSnapshot;
+      const mergedProfile: UserAccountProfile = {
+        ...accountProfile,
+        settings,
+        ratings,
+        completedLessons,
+        masteryMap,
+        unlockedAchievements,
+        equippedBadgeId,
+        botsDefeated,
+        stampedCountries,
+      };
+
+      // Password-free durable local snapshot so progress survives updates even for local accounts
+      try {
+        const snapKey = `chess_eon_snap_${accountProfile.username.toLowerCase()}`;
+        localStorage.setItem(
+          snapKey,
+          JSON.stringify({
+            ratings,
+            settings,
+            completedLessons,
+            masteryMap,
+            unlockedAchievements,
+            equippedBadgeId,
+            botsDefeated,
+            stampedCountries,
+            games: archive.slice(0, 30),
+            customBots: customBots.slice(0, 30),
+            customLines: customLines.slice(0, 30),
+            savedAt: Date.now(),
+          }),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+
       void syncWebsiteProgress(authToken, {
         settings,
         ratings,
@@ -366,22 +461,19 @@ export default function App() {
       }).catch((err) => {
         console.error('Failed syncing account progress:', err);
       });
-      void syncLeaderboardToFirestore({
-        ...accountProfile,
-        ratings,
-        unlockedAchievements,
-        equippedBadgeId,
-        botsDefeated,
-        stampedCountries,
-      });
+      void saveUserCloudProgress(mergedProfile);
+      void syncLeaderboardToFirestore(mergedProfile);
     }, 1000);
 
     return () => window.clearTimeout(timer);
   }, [
     accountProfile,
+    archive,
     authToken,
     botsDefeated,
     completedLessons,
+    customBots,
+    customLines,
     equippedBadgeId,
     masteryMap,
     ratings,
@@ -397,91 +489,372 @@ export default function App() {
       // Ignore storage quota errors
     }
 
-    const mergedSettings: ChessSettings = {
+    const baseSettings: ChessSettings = {
       ...DEFAULT_SETTINGS,
       ...session.profile.settings,
     };
-    const mergedRatings: PlayerRatings = {
+    const baseRatings: PlayerRatings = {
       ...DEFAULT_RATINGS,
       ...session.profile.ratings,
     };
-    const lessons = session.profile.completedLessons ?? [];
-    const mastery = session.profile.masteryMap ?? {};
-    const unlocked = session.profile.unlockedAchievements ?? [];
-    const equipped = session.profile.equippedBadgeId ?? null;
-    const defeated = session.profile.botsDefeated ?? [];
-    const countries = session.profile.stampedCountries ?? [];
+    const baseLessons = session.profile.completedLessons ?? [];
+    const baseMastery = session.profile.masteryMap ?? {};
+    const baseUnlocked = session.profile.unlockedAchievements ?? [];
+    const baseEquipped = session.profile.equippedBadgeId ?? null;
+    const baseDefeated = session.profile.botsDefeated ?? [];
+    const baseCountries = session.profile.stampedCountries ?? [];
+    const baseGames = session.games ?? [];
+    const baseCustomBots = session.customBots ?? [];
+    const baseCustomLines = session.customLines ?? [];
+
+    // Check password-free local snapshot for any progress saved prior to a server restart
+    interface LocalProgressSnapshot {
+      ratings?: Partial<PlayerRatings>;
+      completedLessons?: string[];
+      masteryMap?: Record<string, number>;
+      unlockedAchievements?: string[];
+      equippedBadgeId?: string | null;
+      botsDefeated?: string[];
+      stampedCountries?: string[];
+      games?: ArchivedGame[];
+      customBots?: BotProfile[];
+      customLines?: GambitLine[];
+    }
+    const loadSnap = (): LocalProgressSnapshot | null => {
+      try {
+        const rawSnap = localStorage.getItem(
+          `chess_eon_snap_${session.profile.username.toLowerCase()}`,
+        );
+        return rawSnap ? (JSON.parse(rawSnap) as LocalProgressSnapshot) : null;
+      } catch {
+        return null;
+      }
+    };
+    const snap = loadSnap();
+
+    const mergeById = <T extends {id: string}>(primary: T[], extra: T[] | undefined): T[] => {
+      if (!extra || extra.length === 0) return primary;
+      const seen = new Set(primary.map((i) => i.id));
+      return [...primary, ...extra.filter((i) => !seen.has(i.id))].slice(0, 30);
+    };
+    const mergeMastery = (
+      a: Record<string, number>,
+      b: Record<string, number> | undefined,
+    ): Record<string, number> => {
+      if (!b) return a;
+      const out = {...a};
+      for (const [k, v] of Object.entries(b)) {
+        out[k] = Math.max(out[k] ?? 0, Number(v) || 0);
+      }
+      return out;
+    };
+
+    const mergedLessons = Array.from(new Set([...baseLessons, ...(snap?.completedLessons ?? [])]));
+    const mergedMastery = mergeMastery(baseMastery, snap?.masteryMap);
+    const mergedUnlocked = Array.from(new Set([...baseUnlocked, ...(snap?.unlockedAchievements ?? [])]));
+    const mergedEquipped = baseEquipped ?? (snap?.equippedBadgeId && mergedUnlocked.includes(snap.equippedBadgeId) ? snap.equippedBadgeId : null);
+    const mergedDefeated = Array.from(new Set([...baseDefeated, ...(snap?.botsDefeated ?? [])]));
+    const mergedCountries = Array.from(new Set([...baseCountries, ...(snap?.stampedCountries ?? [])]));
+    const mergedRatings: PlayerRatings = snap?.ratings
+      ? {
+          bullet: Math.max(baseRatings.bullet, Number(snap.ratings.bullet ?? 0) || baseRatings.bullet),
+          blitz: Math.max(baseRatings.blitz, Number(snap.ratings.blitz ?? 0) || baseRatings.blitz),
+          rapid: Math.max(baseRatings.rapid, Number(snap.ratings.rapid ?? 0) || baseRatings.rapid),
+          puzzle: Math.max(baseRatings.puzzle, Number(snap.ratings.puzzle ?? 0) || baseRatings.puzzle),
+          puzzleRushHigh: Math.max(baseRatings.puzzleRushHigh, Number(snap.ratings.puzzleRushHigh ?? 0) || 0),
+          streakDays: Math.max(baseRatings.streakDays, Number(snap.ratings.streakDays ?? 0) || 1),
+          wins: Math.max(baseRatings.wins, Number(snap.ratings.wins ?? 0) || 0),
+          draws: Math.max(baseRatings.draws, Number(snap.ratings.draws ?? 0) || 0),
+          losses: Math.max(baseRatings.losses, Number(snap.ratings.losses ?? 0) || 0),
+        }
+      : baseRatings;
+    const mergedGames = mergeById(baseGames, snap?.games);
+    const mergedBots = mergeById(baseCustomBots, snap?.customBots);
+    const mergedLines = mergeById(baseCustomLines, snap?.customLines);
 
     lastSyncedSnapshotRef.current = JSON.stringify({
-      settings: mergedSettings,
+      settings: baseSettings,
       ratings: mergedRatings,
-      completedLessons: lessons,
-      masteryMap: mastery,
-      unlockedAchievements: unlocked,
-      equippedBadgeId: equipped,
-      botsDefeated: defeated,
-      stampedCountries: countries,
+      completedLessons: mergedLessons,
+      masteryMap: mergedMastery,
+      unlockedAchievements: mergedUnlocked,
+      equippedBadgeId: mergedEquipped,
+      botsDefeated: mergedDefeated,
+      stampedCountries: mergedCountries,
     });
     hydratedUidRef.current = session.profile.uid;
-    unlockedRef.current = unlocked;
-    stampedRef.current = countries;
+    unlockedRef.current = mergedUnlocked;
+    stampedRef.current = mergedCountries;
+
+    const fullProfile: UserAccountProfile = {
+      ...session.profile,
+      settings: baseSettings,
+      ratings: mergedRatings,
+      completedLessons: mergedLessons,
+      masteryMap: mergedMastery,
+      unlockedAchievements: mergedUnlocked,
+      equippedBadgeId: mergedEquipped,
+      botsDefeated: mergedDefeated,
+      stampedCountries: mergedCountries,
+    };
 
     setAuthToken(session.token);
-    setAccountProfile(session.profile);
-    setSettings(mergedSettings);
+    setAccountProfile(fullProfile);
+    setSettings(baseSettings);
     setRatings(mergedRatings);
-    setCompletedLessons(lessons);
-    setMasteryMap(mastery);
-    setUnlockedAchievements(unlocked);
-    setEquippedBadgeId(equipped);
-    setBotsDefeated(defeated);
-    setStampedCountries(countries);
-    setArchive(session.games ?? []);
-    setCustomBots(session.customBots ?? []);
-    setCustomLines(session.customLines ?? []);
+    setCompletedLessons(mergedLessons);
+    setMasteryMap(mergedMastery);
+    setUnlockedAchievements(mergedUnlocked);
+    setEquippedBadgeId(mergedEquipped);
+    setBotsDefeated(mergedDefeated);
+    setStampedCountries(mergedCountries);
+    setArchive(mergedGames);
+    setCustomBots(mergedBots);
+    setCustomLines(mergedLines);
+
+    // If local snapshot had extra progress after a container restart, push it straight to server
+    if (
+      mergedLessons.length > baseLessons.length ||
+      mergedDefeated.length > baseDefeated.length ||
+      mergedUnlocked.length > baseUnlocked.length ||
+      mergedCountries.length > baseCountries.length
+    ) {
+      void syncWebsiteProgress(session.token, {
+        settings: baseSettings,
+        ratings: mergedRatings,
+        completedLessons: mergedLessons,
+        masteryMap: mergedMastery,
+        unlockedAchievements: mergedUnlocked,
+        equippedBadgeId: mergedEquipped,
+        botsDefeated: mergedDefeated,
+        stampedCountries: mergedCountries,
+      }).catch(() => {});
+    }
+
+    // For verified Google users, ensure Firestore has their full cloud backup & merge newer cloud progress
+    if (auth.currentUser && auth.currentUser.emailVerified) {
+      void (async () => {
+        const cloud = await loadUserCloudBundle();
+        if (!cloud) {
+          await ensureUserCloudProfile(fullProfile);
+          await syncLeaderboardToFirestore(fullProfile);
+          for (const g of mergedGames.slice(0, 15)) {
+            await saveCloudGame(g);
+          }
+          for (const b of mergedBots.slice(0, 15)) {
+            await saveCloudCustomBot(b);
+          }
+          for (const l of mergedLines.slice(0, 15)) {
+            await saveCloudCustomLine(l);
+          }
+          return;
+        }
+
+        const cLessons = Array.from(new Set([...mergedLessons, ...cloud.profile.completedLessons]));
+        const cUnlocked = Array.from(
+          new Set([...mergedUnlocked, ...(cloud.profile.unlockedAchievements ?? [])]),
+        );
+        const cDefeated = Array.from(
+          new Set([...mergedDefeated, ...(cloud.profile.botsDefeated ?? [])]),
+        );
+        const cCountries = Array.from(
+          new Set([...mergedCountries, ...(cloud.profile.stampedCountries ?? [])]),
+        );
+        const cMastery = mergeMastery(mergedMastery, cloud.profile.masteryMap);
+        const cRatings: PlayerRatings = {
+          bullet: Math.max(mergedRatings.bullet, cloud.profile.ratings.bullet),
+          blitz: Math.max(mergedRatings.blitz, cloud.profile.ratings.blitz),
+          rapid: Math.max(mergedRatings.rapid, cloud.profile.ratings.rapid),
+          puzzle: Math.max(mergedRatings.puzzle, cloud.profile.ratings.puzzle),
+          puzzleRushHigh: Math.max(mergedRatings.puzzleRushHigh, cloud.profile.ratings.puzzleRushHigh),
+          streakDays: Math.max(mergedRatings.streakDays, cloud.profile.ratings.streakDays),
+          wins: Math.max(mergedRatings.wins, cloud.profile.ratings.wins),
+          draws: Math.max(mergedRatings.draws, cloud.profile.ratings.draws),
+          losses: Math.max(mergedRatings.losses, cloud.profile.ratings.losses),
+        };
+        const cGames = mergeById(mergedGames, cloud.games);
+        const cBots = mergeById(mergedBots, cloud.customBots);
+        const cLines = mergeById(mergedLines, cloud.customLines);
+        const cEquipped = mergedEquipped ?? cloud.profile.equippedBadgeId ?? null;
+
+        if (hydratedUidRef.current !== session.profile.uid) return;
+        unlockedRef.current = cUnlocked;
+        stampedRef.current = cCountries;
+        setRatings(cRatings);
+        setCompletedLessons(cLessons);
+        setMasteryMap(cMastery);
+        setUnlockedAchievements(cUnlocked);
+        setEquippedBadgeId(cEquipped);
+        setBotsDefeated(cDefeated);
+        setStampedCountries(cCountries);
+        setArchive(cGames);
+        setCustomBots(cBots);
+        setCustomLines(cLines);
+
+        const reconciled: UserAccountProfile = {
+          ...fullProfile,
+          ratings: cRatings,
+          completedLessons: cLessons,
+          masteryMap: cMastery,
+          unlockedAchievements: cUnlocked,
+          equippedBadgeId: cEquipped,
+          botsDefeated: cDefeated,
+          stampedCountries: cCountries,
+        };
+        lastSyncedSnapshotRef.current = JSON.stringify({
+          settings: baseSettings,
+          ratings: cRatings,
+          completedLessons: cLessons,
+          masteryMap: cMastery,
+          unlockedAchievements: cUnlocked,
+          equippedBadgeId: cEquipped,
+          botsDefeated: cDefeated,
+          stampedCountries: cCountries,
+        });
+        await saveUserCloudProgress(reconciled);
+        await syncLeaderboardToFirestore(reconciled);
+        void syncWebsiteProgress(session.token, {
+          settings: baseSettings,
+          ratings: cRatings,
+          completedLessons: cLessons,
+          masteryMap: cMastery,
+          unlockedAchievements: cUnlocked,
+          equippedBadgeId: cEquipped,
+          botsDefeated: cDefeated,
+          stampedCountries: cCountries,
+        }).catch(() => {});
+      })();
+    }
   }, []);
 
-  // Restore active session on page reload or shared link launch
+  // Restore active session on page reload; seamlessly re-authenticate Google users after server updates
   useEffect(() => {
+    let cancelled = false;
+
+    const tryRestoreFromFirebase = async (): Promise<boolean> => {
+      const fbUser = auth.currentUser;
+      if (!fbUser) return false;
+      try {
+        const idToken = await fbUser.getIdToken();
+        const check = await authenticateWithFirebaseToken({idToken, mode: 'check'});
+        if (check.status === 'authenticated') {
+          if (!cancelled) handleAuthenticated(check);
+          return true;
+        }
+        const cloud = await loadUserCloudBundle();
+        if (cloud) {
+          const restored = await authenticateWithFirebaseToken({
+            idToken,
+            mode: 'complete',
+            username: cloud.profile.username || check.suggestedUsername,
+            displayName: cloud.profile.displayName || check.suggestedDisplayName,
+            avatarEmblem: cloud.profile.avatarEmblem || 'k',
+            startingElo: cloud.profile.ratings?.rapid ?? 1200,
+            guildMotto: cloud.profile.guildMotto || 'Clarity guides every square.',
+            settings: {
+              ...DEFAULT_SETTINGS,
+              ...cloud.profile.settings,
+            },
+            cloudSeed: {
+              ratings: cloud.profile.ratings,
+              completedLessons: cloud.profile.completedLessons,
+              masteryMap: cloud.profile.masteryMap,
+              unlockedAchievements: cloud.profile.unlockedAchievements,
+              equippedBadgeId: cloud.profile.equippedBadgeId,
+              botsDefeated: cloud.profile.botsDefeated,
+              stampedCountries: cloud.profile.stampedCountries,
+              games: cloud.games,
+              customBots: cloud.customBots,
+              customLines: cloud.customLines,
+            },
+          });
+          if (restored.status === 'authenticated') {
+            if (!cancelled) handleAuthenticated(restored);
+            return true;
+          }
+        }
+      } catch {
+        // Fall through to login screen if offline or revoked
+      }
+      return false;
+    };
+
     let savedToken: string | null = null;
     try {
       savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
     } catch {
       savedToken = null;
     }
-    if (!savedToken) {
-      setRestoringSession(false);
-      return;
-    }
-    let cancelled = false;
-    fetchMySession(savedToken)
-      .then((session) => {
-        if (!cancelled) {
-          handleAuthenticated(session);
-        }
-      })
-      .catch(() => {
-        try {
-          localStorage.removeItem(AUTH_TOKEN_KEY);
-        } catch {
-          // Ignore
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setRestoringSession(false);
-        }
+
+    const waitForAuthOnce = () =>
+      new Promise<void>((resolve) => {
+        const unsub = onAuthStateChanged(auth, () => {
+          unsub();
+          resolve();
+        });
       });
+
+    void (async () => {
+      if (savedToken) {
+        try {
+          const session = await fetchMySession(savedToken);
+          await waitForAuthOnce();
+          if (!cancelled) {
+            handleAuthenticated(session);
+            setRestoringSession(false);
+          }
+          return;
+        } catch {
+          try {
+            localStorage.removeItem(AUTH_TOKEN_KEY);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      await waitForAuthOnce();
+      await tryRestoreFromFirebase();
+      if (!cancelled) {
+        setRestoringSession(false);
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
   }, [handleAuthenticated]);
 
-  const handleEquipBadge = (badgeId: string | null) => {
-    if (badgeId && !unlockedAchievements.includes(badgeId)) return;
-    setEquippedBadgeId(badgeId);
-    setAccountProfile((prev) => (prev ? {...prev, equippedBadgeId: badgeId} : prev));
-  };
+  const handleEquipBadge = useCallback(
+    (badgeId: string | null) => {
+      if (badgeId && !unlockedRef.current.includes(badgeId)) return;
+      setEquippedBadgeId(badgeId);
+      setAccountProfile((prev) => (prev ? {...prev, equippedBadgeId: badgeId} : prev));
+      if (badgeId && ACHIEVEMENT_MAP[badgeId]) {
+        notifyApp({
+          kind: 'achievement',
+          title: `Equipped: ${ACHIEVEMENT_MAP[badgeId].badgeLabel}`,
+          subtitle: 'Displayed next to your name across ChessEon.',
+          achievementId: badgeId,
+        });
+      }
+    },
+    [],
+  );
+
+  const handleNoticeAction = useCallback(
+    (notice: AppNotice) => {
+      if (notice.actionType === 'equip' && notice.achievementId) {
+        handleEquipBadge(notice.achievementId);
+      } else if (notice.actionType === 'passports') {
+        setActiveNav('community');
+      } else if (notice.actionType === 'analysis') {
+        setActiveNav('analysis');
+      } else if (notice.actionType === 'puzzles') {
+        setActiveNav('puzzles');
+      }
+    },
+    [handleEquipBadge],
+  );
 
   const handleUpdateAccountProfile = async (patch: {
     username: string;
@@ -495,7 +868,20 @@ export default function App() {
       ...patch,
       equippedBadgeId,
     });
-    setAccountProfile(res.profile);
+    const nextProfile: UserAccountProfile = {
+      ...res.profile,
+      settings,
+      ratings,
+      completedLessons,
+      masteryMap,
+      unlockedAchievements,
+      equippedBadgeId,
+      botsDefeated,
+      stampedCountries,
+    };
+    setAccountProfile(nextProfile);
+    void saveUserCloudProgress(nextProfile);
+    void syncLeaderboardToFirestore(nextProfile);
   };
 
   const handleSignOut = () => {
@@ -531,6 +917,7 @@ export default function App() {
         console.error('Failed saving game archive:', err),
       );
     }
+    void saveCloudGame(game);
   };
 
   const handleOnlineGameComplete = (
@@ -543,6 +930,22 @@ export default function App() {
       ...prev,
       [category]: Math.max(100, prev[category] + delta),
     }));
+    const won =
+      (game.result === '1-0' && game.playerColor === 'w') ||
+      (game.result === '0-1' && game.playerColor === 'b');
+    const draw = game.result === '1/2-1/2';
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    const opponentLabel = game.playerColor === 'w' ? game.blackName : game.whiteName;
+    notifyApp({
+      kind: won ? 'win' : draw ? 'info' : 'warning',
+      title: won
+        ? `Victory vs ${opponentLabel}!`
+        : draw
+          ? `Draw vs ${opponentLabel}`
+          : `Game Over vs ${opponentLabel}`,
+      subtitle: `${category.toUpperCase()} rating ${sign} Elo • Saved to archive`,
+      push: won,
+    });
   };
 
   const handleOpenAnalysis = (pgn: string) => {
@@ -552,39 +955,63 @@ export default function App() {
 
   const handleSaveCustomBot = (bot: BotProfile) => {
     setCustomBots((prev) => [bot, ...prev]);
+    notifyApp({
+      kind: 'correct',
+      title: `Bot Saved: ${bot.name}`,
+      subtitle: `Rated ${bot.elo} Elo • Ready to challenge anytime`,
+    });
     if (authToken) {
       void saveCustomBotToAccount(authToken, bot).catch((err) =>
         console.error('Failed saving custom bot:', err),
       );
     }
+    void saveCloudCustomBot(bot);
   };
 
   const handleDeleteCustomBot = (id: string) => {
     setCustomBots((prev) => prev.filter((b) => b.id !== id));
+    notifyApp({
+      kind: 'info',
+      title: 'Custom Bot Removed',
+      subtitle: 'Deleted from your saved roster.',
+    });
     if (authToken) {
       void deleteCustomBotFromAccount(authToken, id).catch((err) =>
         console.error('Failed deleting custom bot:', err),
       );
     }
+    void deleteCloudCustomBot(id);
   };
 
   const handleSaveCustomLine = (line: GambitLine) => {
     setCustomLines((prev) => [line, ...prev]);
+    notifyApp({
+      kind: 'correct',
+      title: `Repertoire Line Saved: ${line.name}`,
+      subtitle: 'Added to your custom openings & gambits.',
+    });
     unlockAchievements(['custom-repertoire']);
     if (authToken) {
       void saveCustomLineToAccount(authToken, line).catch((err) =>
         console.error('Failed saving custom line:', err),
       );
     }
+    void saveCloudCustomLine(line);
   };
 
   const handleDeleteCustomLine = (id: string) => {
     setCustomLines((prev) => prev.filter((l) => l.id !== id));
+    notifyApp({
+      kind: 'info',
+      title: 'Custom Line Deleted',
+      subtitle: 'Removed from your repertoire.',
+    });
     if (authToken) {
       void deleteCustomLineFromAccount(authToken, id).catch((err) =>
         console.error('Failed deleting custom line:', err),
       );
     }
+    void deleteCloudCustomLine(id);
   };
 
   const resolvedNavItems = useMemo(() => {
@@ -611,43 +1038,38 @@ export default function App() {
       const perm = await requestPushPermission();
       setPushEnabled(true);
       savePushEnabled(true);
-      showTopNotice(
-        {
-          kind: 'info',
-          title: perm === 'granted' ? 'Post Notifications Enabled' : 'Top Bar Alerts Active',
-          subtitle:
-            perm === 'granted'
-              ? 'Browser & widget alerts are turned on for daily puzzles and passports.'
-              : 'Live alerts enabled in your top status bar.',
-        },
-        false,
-      );
+      notifyApp({
+        kind: 'info',
+        title: perm === 'granted' ? 'Post Notifications Enabled' : 'Top Bar Alerts Active',
+        subtitle:
+          perm === 'granted'
+            ? 'Browser & popup alerts are turned on for wins, puzzles, and passports.'
+            : 'Floating top popups are active across the entire app.',
+      });
     } else {
       setPushEnabled(false);
       savePushEnabled(false);
-      showTopNotice({
+      notifyApp({
         kind: 'info',
         title: 'Push Alerts Paused',
-        subtitle: 'You can resume post notifications anytime from the top bell.',
+        subtitle: 'In-app top popups stay active. Resume push alerts anytime from the bell.',
       });
     }
-  }, [pushEnabled, showTopNotice]);
+  }, [pushEnabled]);
 
   const handleSendTestNotification = useCallback(() => {
     void requestPushPermission().then((perm) => {
-      showTopNotice(
-        {
-          kind: 'info',
-          title: 'ChessEon Live Notification',
-          subtitle:
-            perm === 'granted'
-              ? 'Test push sent! Daily puzzles, verses, and passports notify here.'
-              : 'Alert active in Top Little Bar (grant browser notifications for background popups).',
-        },
-        true,
-      );
+      notifyApp({
+        kind: 'win',
+        title: 'ChessEon Live Notification',
+        subtitle:
+          perm === 'granted'
+            ? 'Test alert sent! Wins, correct moves, puzzles, and badges pop up on top.'
+            : 'Top popup alert is live across every mode in ChessEon!',
+        push: true,
+      });
     });
-  }, [showTopNotice]);
+  }, []);
 
   const handleChallengeCountryBot = useCallback((botId: string) => {
     setTargetBotId(botId);
@@ -680,6 +1102,11 @@ export default function App() {
   if (!authToken || !accountProfile) {
     return (
       <>
+        <TopNotificationOverlay
+          toasts={toasts}
+          onDismiss={dismissToast}
+          onAction={handleNoticeAction}
+        />
         <AccountGate
           defaultSettings={settings}
           onAuthenticated={handleAuthenticated}
@@ -803,10 +1230,10 @@ export default function App() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/60"
+            className="fixed inset-0 bg-black/60 backdrop-blur-[2px] animate-backdrop-in"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 w-64 bg-[#131820] border-r border-[#242B35] h-full p-4 overflow-y-auto flex flex-col justify-between gap-4">
+          <aside className="relative z-10 w-64 bg-[#131820] border-r border-[#242B35] h-full p-4 overflow-y-auto flex flex-col justify-between gap-4 animate-drawer-left-in">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <ChessComBrandLogo uiTheme={settings.uiTheme} religion={settings.religion} />
@@ -902,115 +1329,55 @@ export default function App() {
 
         {/* Top Context Bar */}
         <div className="sticky top-0 z-30 border-b border-[#242B35] bg-[#131820]/90 backdrop-blur-md px-4 sm:px-6 h-12 flex items-center justify-between gap-3 shrink-0">
-          {topNotice ? (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-2.5 flex-1 min-w-0 rounded-lg bg-[#2A210D]/90 border border-[#D4A135]/60 px-3 py-1"
+          <div className="flex items-center gap-3 min-w-0 overflow-x-auto text-xs">
+            <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6E7681] shrink-0">
+              {activeMeta.section}
+            </span>
+            <span className="hidden md:inline text-[#30363D]" aria-hidden="true">/</span>
+            <span className="hidden md:inline font-display text-sm font-bold text-[#F0F3F6] shrink-0">
+              {activeMeta.label}
+            </span>
+            <span className="hidden md:inline text-[#30363D]" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#FACC15] tabular-nums shrink-0">
+              <Flame className="w-3.5 h-3.5" />
+              {ratings.streakDays}d
+            </span>
+            <span className="text-[#30363D]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setActiveNav('community')}
+              className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer tabular-nums"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                {topNotice.achievementId && ACHIEVEMENT_MAP[topNotice.achievementId] ? (
-                  <AchievementGlyph
-                    iconKey={ACHIEVEMENT_MAP[topNotice.achievementId].icon}
-                    className="w-4 h-4 text-[#FACC15] shrink-0"
-                  />
-                ) : topNotice.flag ? (
-                  <span className="text-base leading-none shrink-0" aria-hidden="true">
-                    {topNotice.flag}
-                  </span>
-                ) : (
-                  <Bell className="w-4 h-4 text-[#22C55E] shrink-0" />
-                )}
-                <div className="flex items-baseline gap-2 min-w-0 truncate text-xs">
-                  <span className="font-bold text-[#FEF3C7] truncate">{topNotice.title}</span>
-                  <span className="hidden sm:inline text-[#D4A135] truncate">{topNotice.subtitle}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {topNotice.achievementId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleEquipBadge(topNotice.achievementId!);
-                      setTopNotice(null);
-                    }}
-                    className="px-2 py-0.5 rounded bg-[#D4A135] hover:bg-[#E5B84B] text-[#11151C] text-[11px] font-extrabold cursor-pointer"
-                  >
-                    Equip
-                  </button>
-                )}
-                {topNotice.kind === 'country' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveNav('community');
-                      setTopNotice(null);
-                    }}
-                    className="px-2 py-0.5 rounded bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-[11px] font-extrabold cursor-pointer"
-                  >
-                    Passports
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setTopNotice(null)}
-                  aria-label="Dismiss notification"
-                  className="p-0.5 rounded text-[#D4A135] hover:text-[#FEF3C7] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 min-w-0 overflow-x-auto text-xs">
-              <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6E7681] shrink-0">
-                {activeMeta.section}
+              <Globe2 className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>
+                {stampedCountries.length}/{totalCountriesAvailable} Nations
               </span>
-              <span className="hidden md:inline text-[#30363D]" aria-hidden="true">/</span>
-              <span className="hidden md:inline font-display text-sm font-bold text-[#F0F3F6] shrink-0">
-                {activeMeta.label}
+            </button>
+            <span className="text-[#30363D]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setActiveNav('puzzles')}
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
+            >
+              <Puzzle className="w-3.5 h-3.5 text-[#FB923C]" />
+              <span className="hidden sm:inline">Daily Puzzle</span>
+            </button>
+            <span className="text-[#30363D]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setActiveNav('reading')}
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#FACC15]" />
+              <span className="hidden sm:inline">
+                {settings.religion === 'christian'
+                  ? 'Bible'
+                  : settings.religion === 'islam'
+                    ? 'Quran'
+                    : 'Free Books'}
               </span>
-              <span className="hidden md:inline text-[#30363D]" aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#FACC15] tabular-nums shrink-0">
-                <Flame className="w-3.5 h-3.5" />
-                {ratings.streakDays}d
-              </span>
-              <span className="text-[#30363D]" aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => setActiveNav('community')}
-                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer tabular-nums"
-              >
-                <Globe2 className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>
-                  {stampedCountries.length}/{totalCountriesAvailable} Nations
-                </span>
-              </button>
-              <span className="text-[#30363D]" aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => setActiveNav('puzzles')}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
-              >
-                <Puzzle className="w-3.5 h-3.5 text-[#FB923C]" />
-                <span className="hidden sm:inline">Daily Puzzle</span>
-              </button>
-              <span className="text-[#30363D]" aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => setActiveNav('reading')}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#FACC15]" />
-                <span className="hidden sm:inline">
-                  {settings.religion === 'christian'
-                    ? 'Bible'
-                    : settings.religion === 'islam'
-                      ? 'Quran'
-                      : 'Free Books'}
-                </span>
-              </button>
-            </div>
-          )}
+            </button>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -1031,19 +1398,38 @@ export default function App() {
               <LayoutGrid className="w-3.5 h-3.5 text-[#FACC15]" />
               <span className="hidden sm:inline">Widgets</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void handleTogglePush()}
-              title={pushEnabled ? 'Notifications On (Click to pause)' : 'Notifications Off (Click to enable)'}
-              aria-label="Toggle post notifications"
-              className={`p-1.5 rounded-lg border cursor-pointer shrink-0 ${
-                pushEnabled
-                  ? 'bg-[#1D2E25] border-[#22C55E]/50 text-[#86EFAC]'
-                  : 'bg-[#0D1117] border-[#2A323D] text-[#8B949E] hover:text-[#F0F3F6]'
-              }`}
-            >
-              {pushEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={handleToggleNotifCenter}
+                title="Notifications"
+                aria-label={`Notifications${unreadNotifCount > 0 ? ` (${unreadNotifCount} unread)` : ''}`}
+                aria-expanded={notifOpen}
+                className={`relative p-1.5 rounded-lg border cursor-pointer shrink-0 ${
+                  notifOpen || unreadNotifCount > 0
+                    ? 'bg-[#1D2E25] border-[#22C55E]/50 text-[#86EFAC]'
+                    : 'bg-[#0D1117] border-[#2A323D] text-[#9BA6B2] hover:text-[#F0F3F6]'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#22C55E] text-[#052E16] text-[9px] font-extrabold flex items-center justify-center leading-none border border-[#131820]">
+                    {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
+              <NotificationCenterPopover
+                open={notifOpen}
+                history={notifHistory}
+                pushEnabled={pushEnabled}
+                onClose={() => setNotifOpen(false)}
+                onTogglePush={() => void handleTogglePush()}
+                onSendTest={handleSendTestNotification}
+                onMarkAllRead={handleMarkAllNotifsRead}
+                onClear={handleClearNotifs}
+                onAction={handleNoticeAction}
+              />
+            </div>
           </div>
         </div>
 
@@ -1277,6 +1663,12 @@ export default function App() {
           setWidgetsOpen(true);
         }}
         onSendTestNotification={handleSendTestNotification}
+      />
+
+      <TopNotificationOverlay
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onAction={handleNoticeAction}
       />
 
       <OfflineIndicator />

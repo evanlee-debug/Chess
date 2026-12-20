@@ -4,6 +4,7 @@ import {ArrowLeftRight, Flag, Handshake, RotateCcw, Undo2} from 'lucide-react';
 import {MIDGAME_OPENING_JUMPINS, MIDGAME_SCENARIOS} from '../../catalog/midgames';
 import {evaluateStatic} from '../../engine/chessEngine';
 import type {ArchivedGame, ChessSettings} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
 import {InteractiveChessboard} from '../InteractiveChessboard';
@@ -50,6 +51,16 @@ export function PassAndPlayModule({
     (result: '1-0' | '0-1' | '1/2-1/2', reason: string) => {
       setOutcome({result, reason});
       playChessSound('gameEnd', settings);
+      notifyApp({
+        kind: result === '1/2-1/2' ? 'info' : 'win',
+        title:
+          result === '1-0'
+            ? 'White Wins!'
+            : result === '0-1'
+              ? 'Black Wins!'
+              : 'Game Drawn',
+        subtitle: `Pass & Play • ${reason}`,
+      });
       onSaveArchive({
         id: `otb-${Date.now()}`,
         date: new Date().toLocaleDateString(),

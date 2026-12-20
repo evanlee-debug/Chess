@@ -31,6 +31,7 @@ import {
 } from '../../utils/botVoice';
 import {getCapturedSummary} from '../../utils/material';
 import {isBotVisibleForReligion} from '../../utils/religionBrand';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {BotPortraitAvatar} from '../ChessComIcons';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
@@ -295,6 +296,20 @@ export function CoachModule({settings, onSaveArchive, onOpenAnalysis}: CoachModu
     (result: '1-0' | '0-1' | '1/2-1/2', reason: string) => {
       setOutcome({result, reason});
       playChessSound('gameEnd', settings);
+      const won =
+        (result === '1-0' && playerColor === 'w') ||
+        (result === '0-1' && playerColor === 'b');
+      const draw = result === '1/2-1/2';
+      notifyApp({
+        kind: won ? 'win' : draw ? 'info' : 'warning',
+        title: won
+          ? `You Beat Coach ${selectedCoach.name}!`
+          : draw
+            ? `Draw vs Coach ${selectedCoach.name}`
+            : `Session Complete vs ${selectedCoach.name}`,
+        subtitle: reason,
+        push: won,
+      });
       onSaveArchive({
         id: `coach-${Date.now()}`,
         date: new Date().toLocaleDateString(),

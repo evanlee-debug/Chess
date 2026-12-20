@@ -33,6 +33,7 @@ import type {
   PlayerRatings,
   UserAccountProfile,
 } from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {computeXpTier, loadTrainingStats, todayIso} from '../../utils/spacedRepetition';
 import {BotPortraitAvatar} from '../ChessComIcons';
@@ -317,6 +318,17 @@ export function CommunityModule({
       setRoundQuoteOutcome(playerPoints === 1 ? 'win' : playerPoints === 0.5 ? 'draw' : 'loss');
       setInRoundGame(false);
       playChessSound('gameEnd', settings);
+      notifyApp({
+        kind: playerPoints === 1 ? 'win' : playerPoints === 0.5 ? 'info' : 'warning',
+        title:
+          playerPoints === 1
+            ? `Round ${round} Victory!`
+            : playerPoints === 0.5
+              ? `Round ${round} Draw`
+              : `Round ${round} Over`,
+        subtitle: `${resultStr} • ${reason}`,
+        push: playerPoints === 1,
+      });
 
       setEntrants((prev) =>
         prev.map((e) => {

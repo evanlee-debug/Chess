@@ -25,6 +25,7 @@ import {
 import {evaluateStatic, getEngineMove} from '../../engine/chessEngine';
 import type {ArchivedGame, BoardArrow, ChessSettings} from '../../types/chess';
 import {getCapturedSummary} from '../../utils/material';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {recordStyleGame} from '../../utils/spacedRepetition';
 import {InteractiveChessboard} from '../InteractiveChessboard';
@@ -179,6 +180,20 @@ export function MidgameModule({
       setOutcome((prev) => {
         if (prev) return prev;
         playChessSound('gameEnd', settings);
+        const won =
+          (result === '1-0' && playerColor === 'w') ||
+          (result === '0-1' && playerColor === 'b');
+        const draw = result === '1/2-1/2';
+        notifyApp({
+          kind: won ? 'win' : draw ? 'info' : 'warning',
+          title: won
+            ? 'Midgame Victory!'
+            : draw
+              ? 'Midgame Draw'
+              : 'Midgame Battle Over',
+          subtitle: `${ruleset.toUpperCase()} • ${reason}`,
+          push: won,
+        });
         const oppLabel = opponent === 'local' ? 'Local Player' : `Midgame Bot (${opponent})`;
         onSaveArchive({
           id: `mid-${Date.now()}`,

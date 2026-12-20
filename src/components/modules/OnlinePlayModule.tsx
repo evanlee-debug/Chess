@@ -39,6 +39,7 @@ import {
   type HintLineStep,
 } from '../../utils/hintPolicy';
 import {getCapturedSummary} from '../../utils/material';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
 import {EquippedBadgeTag} from '../EquippedBadgeTag';
@@ -718,6 +719,11 @@ export function OnlinePlayModule({
         .catch(() => {});
     }
     setCopiedRoom(true);
+    notifyApp({
+      kind: 'info',
+      title: 'Invite Link Copied!',
+      subtitle: `Share Room ${roomCode || ''} to play live.`,
+    });
     window.setTimeout(() => setCopiedRoom(false), 1800);
   };
 
@@ -725,6 +731,11 @@ export function OnlinePlayModule({
     if (!val) return;
     navigator.clipboard?.writeText(val).catch(() => {});
     setCopiedKey(key);
+    notifyApp({
+      kind: 'info',
+      title: 'Copied to Clipboard',
+      subtitle: val.slice(0, 60),
+    });
     window.setTimeout(() => setCopiedKey(null), 1500);
   };
 

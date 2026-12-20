@@ -227,11 +227,11 @@ export function CommandPalette({
       aria-label="Quick command palette"
     >
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-[3px]"
+        className="fixed inset-0 bg-black/65 backdrop-blur-[3px] animate-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-xl rounded-2xl border border-[#2A323D] bg-[#161B22] shadow-[0_24px_70px_rgba(0,0,0,0.65)] overflow-hidden animate-panel-in">
+      <div className="relative z-10 w-full max-w-xl rounded-2xl border border-[#2A323D] bg-[#161B22] shadow-[0_24px_70px_rgba(0,0,0,0.65)] overflow-hidden animate-modal-in">
         {/* Search Header */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#242B35]">
           <Search className="w-4 h-4 text-[#D4A135] shrink-0" />

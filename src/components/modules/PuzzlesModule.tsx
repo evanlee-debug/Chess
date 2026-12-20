@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {PUZZLE_BANK} from '../../catalog/puzzles';
 import type {BoardArrow, ChessPuzzle, ChessSettings, PuzzleTheme} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {
@@ -242,13 +243,22 @@ export function PuzzlesModule({
           setRushFinished(true);
           onUpdateRushHigh(rushScore);
           playChessSound('gameEnd', settings);
+          notifyApp({
+            kind: rushScore >= 5 ? 'win' : 'streak',
+            title: `Puzzle Rush Complete: ${rushScore}!`,
+            subtitle:
+              rushScore > puzzleRushHigh
+                ? 'New personal best score!'
+                : `Best: ${Math.max(puzzleRushHigh, rushScore)} puzzles`,
+            push: true,
+          });
           return 0;
         }
         return t - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [mode, onUpdateRushHigh, rushActive, rushFinished, rushScore, settings]);
+  }, [mode, onUpdateRushHigh, puzzleRushHigh, rushActive, rushFinished, rushScore, settings]);
 
   // Vision Trainer Timer
   useEffect(() => {
@@ -269,13 +279,21 @@ export function PuzzlesModule({
           });
           onVisionBest?.(visionScore);
           playChessSound('gameEnd', settings);
+          notifyApp({
+            kind: visionScore >= 15 ? 'win' : 'streak',
+            title: `Vision Round Done: ${visionScore} squares!`,
+            subtitle:
+              visionScore > visionHigh
+                ? 'New coordinate speed record!'
+                : `Best: ${Math.max(visionHigh, visionScore)} squares`,
+          });
           return 0;
         }
         return t - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [mode, onVisionBest, settings, visionActive, visionFinished, visionScore]);
+  }, [mode, onVisionBest, settings, visionActive, visionFinished, visionHigh, visionScore]);
 
   const startPuzzleRush = () => {
     setMode('rush');
@@ -358,7 +376,18 @@ export function PuzzlesModule({
           setRushFinished(true);
           onUpdateRushHigh(rushScore);
           playChessSound('gameEnd', settings);
+          notifyApp({
+            kind: rushScore >= 5 ? 'win' : 'warning',
+            title: `Rush Ended — ${rushScore} Solved`,
+            subtitle: `3 strikes reached • High score: ${Math.max(puzzleRushHigh, rushScore)}`,
+            push: true,
+          });
         } else {
+          notifyApp({
+            kind: 'warning',
+            title: `Strike ${nextStrikes}/3`,
+            subtitle: `${attempted.san} wasn't the best move — next puzzle!`,
+          });
           setPuzzleIdx((i) => (i + 1) % PUZZLE_BANK.length);
         }
       } else if (mode === 'streak') {
@@ -368,10 +397,20 @@ export function PuzzlesModule({
         setStatus('failed');
         setStatusMsg(`Streak ended at ${streakCount}! One miss ends Puzzle Streak — hit Retry Streak to beat ${st.bestPuzzleStreak}.`);
         playChessSound('gameEnd', settings);
+        notifyApp({
+          kind: 'warning',
+          title: `Streak Ended at ${streakCount}`,
+          subtitle: `Best streak: ${st.bestPuzzleStreak} • Hit Retry Streak to go again`,
+        });
       } else {
         setStatus('failed');
         setStatusMsg(`Incorrect (${attempted.san}). Try again or view the solution.`);
         onUpdatePuzzleRating(-11);
+        notifyApp({
+          kind: 'warning',
+          title: `Not Quite (${attempted.san})`,
+          subtitle: '-11 puzzle rating • Try again or tap Hint',
+        });
       }
       return false;
     }
@@ -389,6 +428,11 @@ export function PuzzlesModule({
         const newScore = rushScore + 1;
         setRushScore(newScore);
         onUpdateRushHigh(newScore);
+        notifyApp({
+          kind: 'correct',
+          title: `Solved! Rush Score: ${newScore}`,
+          subtitle: `${attempted.san} • Keep going!`,
+        });
         window.setTimeout(() => {
           setPuzzleIdx((i) => (i + 1) % PUZZLE_BANK.length);
         }, 280);
@@ -399,6 +443,11 @@ export function PuzzlesModule({
         setStreakBest(st.bestPuzzleStreak);
         setStatus('solved');
         setStatusMsg(`Streak ${nextStreak}! ${activePuzzle.explanation}`);
+        notifyApp({
+          kind: 'streak',
+          title: `Streak ${nextStreak}!`,
+          subtitle: activePuzzle.explanation,
+        });
       } else {
         setStatus('solved');
         setStatusMsg(activePuzzle.explanation);
@@ -407,12 +456,29 @@ export function PuzzlesModule({
           const st = recordDailyPuzzleDone(activePuzzle.id);
           setDailyDoneIds(st.dailyCompleted[todayIso()] || []);
           onDailySolved?.();
+          notifyApp({
+            kind: 'streak',
+            title: 'Daily Puzzle Solved! (+18)',
+            subtitle: activePuzzle.explanation,
+            push: true,
+          });
+        } else {
+          notifyApp({
+            kind: 'win',
+            title: 'Puzzle Solved! (+14)',
+            subtitle: activePuzzle.explanation,
+          });
         }
       }
       return true;
     }
 
     playChessSound(attempted.captured ? 'capture' : 'move', settings);
+    notifyApp({
+      kind: 'correct',
+      title: `Great Move: ${attempted.san}!`,
+      subtitle: 'Keep calculating — find the winning follow-up.',
+    });
     const oppSan = activePuzzle.solution[nextStep];
     setStepIdx(nextStep + 1);
 

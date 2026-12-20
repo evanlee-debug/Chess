@@ -1,14 +1,18 @@
-import {useMemo, useState} from 'react';
-import {Chess} from 'chess.js';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {Chess, type Color, type PieceSymbol} from 'chess.js';
 import {
   ArrowRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Eye,
   EyeOff,
   Globe,
   Lock,
   LogIn,
+  Pause,
+  Play,
   ShieldCheck,
   Sparkles,
   UserPlus,
@@ -21,9 +25,11 @@ import {
   signInWebsiteAccount,
   type AuthSessionResult,
 } from '../services/accountService';
+import {loadUserCloudBundle} from '../services/firestoreSync';
 import type {
   ChessSettings,
   ExperienceTier,
+  PieceStyleId,
   ReligionId,
   UiThemeId,
 } from '../types/chess';
@@ -42,41 +48,155 @@ const EMBLEM_OPTIONS = [
   {id: 'p', label: 'Pawn'},
 ] as const;
 
-const STARTER_THEMES: Array<{id: UiThemeId; label: string; swatch: string; lightSq: string; darkSq: string}> = [
-  {id: 'eon-gold', label: 'Black & Gold', swatch: '#D4A135', lightSq: '#E7DFCE', darkSq: '#5E5038'},
-  {id: 'chesscom', label: 'Classic Green', swatch: '#81B64C', lightSq: '#EBECD0', darkSq: '#739552'},
-  {id: 'heaven', label: 'Ivory & Gold', swatch: '#F0CA65', lightSq: '#FAF6EB', darkSq: '#B59B5E'},
-  {id: 'royal-purple', label: 'Amethyst', swatch: '#A855F7', lightSq: '#E9E2F5', darkSq: '#664B8F'},
-  {id: 'emerald-cathedral', label: 'Emerald', swatch: '#10B981', lightSq: '#DCEEE6', darkSq: '#2A6F56'},
-  {id: 'crimson-rosewood', label: 'Rosewood', swatch: '#F43F5E', lightSq: '#F5E4E7', darkSq: '#8C3B4F'},
+const PIECE_STYLE_CHOICES: Array<{id: PieceStyleId; label: string}> = [
+  {id: 'angelic', label: 'Angelic'},
+  {id: 'staunton', label: 'Staunton'},
+  {id: 'neo', label: 'Neo'},
 ];
 
-const SHOWCASE_POSITIONS = [
+const STARTER_THEMES: Array<{
+  id: UiThemeId;
+  label: string;
+  swatch: string;
+  lightSq: string;
+  darkSq: string;
+  highlight: string;
+}> = [
+  {
+    id: 'eon-gold',
+    label: 'Black & Gold',
+    swatch: '#D4A135',
+    lightSq: '#ECE3D2',
+    darkSq: '#5E4E35',
+    highlight: 'rgba(212, 161, 53, 0.48)',
+  },
+  {
+    id: 'chesscom',
+    label: 'Classic Green',
+    swatch: '#81B64C',
+    lightSq: '#EBECD0',
+    darkSq: '#739552',
+    highlight: 'rgba(246, 246, 105, 0.55)',
+  },
+  {
+    id: 'heaven',
+    label: 'Ivory & Gold',
+    swatch: '#F0CA65',
+    lightSq: '#FAF6EB',
+    darkSq: '#B59B5E',
+    highlight: 'rgba(234, 179, 8, 0.42)',
+  },
+  {
+    id: 'royal-purple',
+    label: 'Amethyst',
+    swatch: '#A855F7',
+    lightSq: '#EBE4F7',
+    darkSq: '#664B8F',
+    highlight: 'rgba(192, 132, 252, 0.48)',
+  },
+  {
+    id: 'emerald-cathedral',
+    label: 'Emerald',
+    swatch: '#10B981',
+    lightSq: '#DDEFE7',
+    darkSq: '#2A6F56',
+    highlight: 'rgba(52, 211, 153, 0.44)',
+  },
+  {
+    id: 'crimson-rosewood',
+    label: 'Rosewood',
+    swatch: '#F43F5E',
+    lightSq: '#F6E6E9',
+    darkSq: '#8C3B4F',
+    highlight: 'rgba(251, 113, 133, 0.46)',
+  },
+];
+
+interface ClassicShowcaseGame {
+  id: string;
+  label: string;
+  event: string;
+  moves: string[];
+  startPly: number;
+  note: string;
+}
+
+const SHOWCASE_GAMES: ClassicShowcaseGame[] = [
   {
     id: 'opera',
-    title: 'The Opera Game',
-    subtitle: 'Morphy · 1858 · 16. Qb8+!',
-    fen: '1Q2kb1r/p2n1ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 b k - 0 16',
-    highlight: ['b8', 'd8', 'e8'],
-    theme: 'Sacrifice for mate',
+    label: 'Opera Game',
+    event: 'Morphy · Paris 1858',
+    moves: [
+      'e4', 'e5', 'Nf3', 'd6', 'd4', 'Bg4', 'dxe5', 'Bxf3', 'Qxf3', 'dxe5',
+      'Bc4', 'Nf6', 'Qb3', 'Qe7', 'Nc3', 'c6', 'Bg5', 'b5', 'Nxb5', 'cxb5',
+      'Bxb5+', 'Nbd7', 'O-O-O', 'Rd8', 'Rxd7', 'Rxd7', 'Rd1', 'Qe6', 'Bxd7+',
+      'Nxd7', 'Qb8+', 'Nxb8', 'Rd8#',
+    ],
+    startPly: 25,
+    note: 'Queen sacrifice for mate',
   },
   {
-    id: 'scholars',
-    title: 'Italian Giuoco Piano',
-    subtitle: 'ECO C50 · Classical Center',
-    fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 0 5',
-    highlight: ['c4', 'f7'],
-    theme: 'Harmonious development',
+    id: 'legall',
+    label: "Légal's Mate",
+    event: 'Paris · 1750',
+    moves: [
+      'e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5', 'Bxd1',
+      'Bxf7+', 'Ke7', 'Nd5#',
+    ],
+    startPly: 5,
+    note: 'Classic 7-move trap',
   },
   {
-    id: 'sicilian',
-    title: 'Sicilian Dragon',
-    subtitle: 'ECO B76 · Opposite Castling',
-    fen: 'r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/2KR1B1R w - - 2 9',
-    highlight: ['d2', 'h6', 'g7'],
-    theme: 'Razor-sharp attack',
+    id: 'italian',
+    label: 'Italian Attack',
+    event: 'ECO C54 · Classical Line',
+    moves: [
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4',
+      'cxd4', 'Bb4+', 'Nc3', 'Nxe4', 'O-O', 'Bxc3', 'd5', 'Bf6', 'Re1', 'Ne7',
+      'Rxe4', 'd6', 'Bg5', 'Bxg5', 'Nxg5', 'O-O', 'Nxh7',
+    ],
+    startPly: 14,
+    note: 'Tactical kingside storm',
   },
-] as const;
+];
+
+function computeBoardSnapshot(moves: string[], ply: number) {
+  const chess = new Chess();
+  const clamped = Math.max(0, Math.min(moves.length, ply));
+  let lastMove: {from: string; to: string; san: string} | null = null;
+  for (let i = 0; i < clamped; i++) {
+    try {
+      const m = chess.move(moves[i]);
+      if (m) lastMove = {from: m.from, to: m.to, san: m.san};
+    } catch {
+      break;
+    }
+  }
+  const moveNum = clamped === 0 ? 0 : Math.ceil(clamped / 2);
+  const sideLabel = clamped % 2 === 1 ? '.' : '...';
+  return {
+    board: chess.board(),
+    fen: chess.fen(),
+    lastMove,
+    label: lastMove ? `${moveNum}${sideLabel} ${lastMove.san}` : 'Starting Position',
+    isMate: chess.isCheckmate(),
+    isCheck: chess.isCheck(),
+    ply: clamped,
+  };
+}
+
+function getPasswordStrength(pw: string): {score: number; label: string; colorClass: string} {
+  if (!pw) return {score: 0, label: '', colorClass: 'bg-[#353028]'};
+  let score = 0;
+  if (pw.length >= 6) score += 1;
+  if (pw.length >= 10) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
+  if (score <= 1) return {score: 1, label: 'Weak', colorClass: 'bg-[#EF4444]'};
+  if (score === 2) return {score: 2, label: 'Fair', colorClass: 'bg-[#F59E0B]'};
+  if (score === 3) return {score: 3, label: 'Good', colorClass: 'bg-[#D4A135]'};
+  return {score: 4, label: 'Strong', colorClass: 'bg-[#22C55E]'};
+}
 
 function GoogleBrandIcon() {
   return (
@@ -101,72 +221,6 @@ function GoogleBrandIcon() {
   );
 }
 
-function ShowcaseBoard({
-  fen,
-  lightSq,
-  darkSq,
-  highlights,
-}: {
-  fen: string;
-  lightSq: string;
-  darkSq: string;
-  highlights: readonly string[];
-}) {
-  const squares = useMemo(() => {
-    const files = 'abcdefgh';
-    let board;
-    try {
-      board = new Chess(fen).board();
-    } catch {
-      board = new Chess().board();
-    }
-    const highlightSet = new Set(highlights);
-    const out: Array<{
-      sq: string;
-      isLight: boolean;
-      highlighted: boolean;
-      piece: {type: 'k' | 'q' | 'r' | 'b' | 'n' | 'p'; color: 'w' | 'b'} | null;
-    }> = [];
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const sq = `${files[c]}${8 - r}`;
-        const p = board[r][c];
-        out.push({
-          sq,
-          isLight: (r + c) % 2 === 0,
-          highlighted: highlightSet.has(sq),
-          piece: p ? {type: p.type, color: p.color} : null,
-        });
-      }
-    }
-    return out;
-  }, [fen, highlights]);
-
-  return (
-    <div className="w-full max-w-[300px] aspect-square rounded-xl overflow-hidden border border-[#D4A135]/40 shadow-[0_22px_50px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.04)] grid grid-cols-8 grid-rows-8 select-none">
-      {squares.map((cell) => (
-        <div
-          key={cell.sq}
-          className="relative flex items-center justify-center"
-          style={{backgroundColor: cell.isLight ? lightSq : darkSq}}
-        >
-          {cell.highlighted && (
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{backgroundColor: 'rgba(212, 161, 53, 0.42)'}}
-            />
-          )}
-          {cell.piece && (
-            <div className="w-[82%] h-[82%] relative z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.35)]">
-              <PieceSvg type={cell.piece.type} color={cell.piece.color} styleId="angelic" />
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 interface PendingGoogleOnboarding {
   idToken: string;
   username: string;
@@ -186,7 +240,16 @@ export function AccountGate({
   const [registerStep, setRegisterStep] = useState<'details' | 'quiz'>('details');
   const [showCustomize, setShowCustomize] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [showcaseIdx, setShowcaseIdx] = useState(0);
+
+  // Live Replay Board state
+  const [gameIdx, setGameIdx] = useState(0);
+  const [ply, setPly] = useState(SHOWCASE_GAMES[0].startPly);
+  const [autoPlay, setAutoPlay] = useState(true);
+  const [pieceStyle, setPieceStyle] = useState<PieceStyleId>(
+    defaultSettings.pieceStyle === 'staunton' || defaultSettings.pieceStyle === 'neo'
+      ? defaultSettings.pieceStyle
+      : 'angelic',
+  );
 
   // Shared credentials
   const [username, setUsername] = useState('');
@@ -209,9 +272,202 @@ export function AccountGate({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const activeShowcase = SHOWCASE_POSITIONS[showcaseIdx] ?? SHOWCASE_POSITIONS[0];
+  const activeGame = SHOWCASE_GAMES[gameIdx] ?? SHOWCASE_GAMES[0];
   const activeThemeMeta =
     STARTER_THEMES.find((t) => t.id === starterTheme) ?? STARTER_THEMES[0];
+
+  const snapshot = useMemo(
+    () => computeBoardSnapshot(activeGame.moves, ply),
+    [activeGame.moves, ply],
+  );
+
+  // Smooth GPU glide animation tracking for the login showcase board
+  interface ShowcaseGlideItem {
+    key: string;
+    toSq: string;
+    toCol: number;
+    toRow: number;
+    fromDxPct: number;
+    fromDyPct: number;
+    color: Color;
+    type: PieceSymbol;
+    isKnight: boolean;
+  }
+  interface ShowcaseCaptureGhost {
+    key: string;
+    col: number;
+    row: number;
+    color: Color;
+    type: PieceSymbol;
+  }
+  const prevShowcaseRef = useRef<{
+    gameId: string;
+    ply: number;
+    pieces: Record<string, string>;
+  } | null>(null);
+  const glideRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const glideSeqRef = useRef(0);
+  const [showcaseGlides, setShowcaseGlides] = useState<ShowcaseGlideItem[]>([]);
+  const [showcaseCapture, setShowcaseCapture] = useState<ShowcaseCaptureGhost | null>(null);
+
+  useLayoutEffect(() => {
+    const fileOrder = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const currentPieces: Record<string, string> = {};
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const cell = snapshot.board[r][c];
+        if (cell) currentPieces[`${fileOrder[c]}${8 - r}`] = `${cell.color}-${cell.type}`;
+      }
+    }
+
+    const prev = prevShowcaseRef.current;
+    prevShowcaseRef.current = {gameId: activeGame.id, ply, pieces: currentPieces};
+
+    if (!prev || prev.gameId !== activeGame.id || prev.ply === ply) {
+      setShowcaseGlides([]);
+      setShowcaseCapture(null);
+      return;
+    }
+
+    const toCoords = (sq: string) => ({
+      col: fileOrder.indexOf(sq[0]),
+      row: 8 - Number(sq[1]),
+    });
+
+    const seq = ++glideSeqRef.current;
+    const glides: ShowcaseGlideItem[] = [];
+    let cap: ShowcaseCaptureGhost | null = null;
+
+    const pushMove = (fromSq: string, toSq: string, code: string) => {
+      const f = toCoords(fromSq);
+      const t = toCoords(toSq);
+      if (f.col < 0 || t.col < 0) return;
+      const [color, type] = code.split('-') as [Color, PieceSymbol];
+      glides.push({
+        key: `sg-${seq}-${toSq}`,
+        toSq,
+        toCol: t.col,
+        toRow: t.row,
+        fromDxPct: (f.col - t.col) * 100,
+        fromDyPct: (f.row - t.row) * 100,
+        color,
+        type,
+        isKnight: type === 'n',
+      });
+    };
+
+    if (ply === prev.ply + 1 && snapshot.lastMove && currentPieces[snapshot.lastMove.to]) {
+      const {from, to} = snapshot.lastMove;
+      const code = currentPieces[to];
+      pushMove(from, to, code);
+
+      if (prev.pieces[to] && prev.pieces[to][0] !== code[0]) {
+        const [cc, ct] = prev.pieces[to].split('-') as [Color, PieceSymbol];
+        const tc = toCoords(to);
+        cap = {key: `sc-${seq}-${to}`, col: tc.col, row: tc.row, color: cc, type: ct};
+      }
+
+      if (code.endsWith('-k')) {
+        const castles: Array<[string, string, string, string]> = [
+          ['e1', 'g1', 'h1', 'f1'],
+          ['e1', 'c1', 'a1', 'd1'],
+          ['e8', 'g8', 'h8', 'f8'],
+          ['e8', 'c8', 'a8', 'd8'],
+        ];
+        for (const [kf, kt, rf, rt] of castles) {
+          if (from === kf && to === kt && currentPieces[rt]?.endsWith('-r')) {
+            pushMove(rf, rt, currentPieces[rt]);
+          }
+        }
+      }
+    } else {
+      const disappeared: Array<{sq: string; code: string}> = [];
+      const appeared: Array<{sq: string; code: string}> = [];
+      for (const sq of Object.keys(prev.pieces)) {
+        if (currentPieces[sq] !== prev.pieces[sq]) disappeared.push({sq, code: prev.pieces[sq]});
+      }
+      for (const sq of Object.keys(currentPieces)) {
+        if (currentPieces[sq] !== prev.pieces[sq]) appeared.push({sq, code: currentPieces[sq]});
+      }
+      if (appeared.length > 0 && appeared.length <= 2) {
+        for (const dest of appeared) {
+          const orig = disappeared.find((d) => d.code === dest.code);
+          if (orig) pushMove(orig.sq, dest.sq, dest.code);
+        }
+      }
+    }
+
+    setShowcaseGlides(glides);
+    setShowcaseCapture(cap);
+
+    const timer = window.setTimeout(() => {
+      setShowcaseGlides((cur) => (cur.some((g) => g.key.startsWith(`sg-${seq}-`)) ? [] : cur));
+      setShowcaseCapture((cur) => (cur?.key.startsWith(`sc-${seq}-`) ? null : cur));
+    }, 520);
+    return () => window.clearTimeout(timer);
+  }, [activeGame.id, ply, snapshot.board, snapshot.lastMove]);
+
+  useLayoutEffect(() => {
+    if (showcaseGlides.length === 0) return;
+    const anims: Animation[] = [];
+    for (const g of showcaseGlides) {
+      const el = glideRefs.current.get(g.key);
+      if (!el || typeof el.animate !== 'function') continue;
+      const keyframes: Keyframe[] = g.isKnight
+        ? [
+            {transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0) scale(1)`},
+            {
+              transform: `translate3d(${g.fromDxPct * 0.5}%, ${g.fromDyPct * 0.5}%, 0) scale(1.05)`,
+              offset: 0.5,
+            },
+            {transform: 'translate3d(0%, 0%, 0) scale(1)'},
+          ]
+        : [
+            {transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0)`},
+            {transform: 'translate3d(0%, 0%, 0)'},
+          ];
+      anims.push(
+        el.animate(keyframes, {
+          duration: 480,
+          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+          fill: 'both',
+        }),
+      );
+    }
+    return () => {
+      for (const a of anims) a.cancel();
+    };
+  }, [showcaseGlides]);
+
+  const showcaseGlideSet = useMemo(
+    () => new Set(showcaseGlides.map((g) => g.toSq)),
+    [showcaseGlides],
+  );
+
+  const pwStrength = useMemo(() => getPasswordStrength(password), [password]);
+
+  // Smooth, unhurried auto-playback loop through classic masterpieces
+  useEffect(() => {
+    if (!autoPlay) return undefined;
+    const isEnd = ply >= activeGame.moves.length;
+    const delay = isEnd ? 3200 : 1650;
+    const timer = window.setTimeout(() => {
+      if (isEnd) {
+        const nextIdx = (gameIdx + 1) % SHOWCASE_GAMES.length;
+        setGameIdx(nextIdx);
+        setPly(SHOWCASE_GAMES[nextIdx].startPly);
+      } else {
+        setPly((p) => p + 1);
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [activeGame.moves.length, autoPlay, gameIdx, ply]);
+
+  const selectShowcaseGame = (idx: number) => {
+    setGameIdx(idx);
+    setPly(SHOWCASE_GAMES[idx].startPly);
+    setAutoPlay(true);
+  };
 
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
@@ -224,6 +480,41 @@ export function AccountGate({
         onAuthenticated(result);
         return;
       }
+
+      // Server may have been updated/restarted with fresh disk — seamlessly restore from Firestore cloud!
+      const cloud = await loadUserCloudBundle();
+      if (cloud) {
+        const restored = await authenticateWithFirebaseToken({
+          idToken,
+          mode: 'complete',
+          username: cloud.profile.username || result.suggestedUsername,
+          displayName: cloud.profile.displayName || result.suggestedDisplayName,
+          avatarEmblem: cloud.profile.avatarEmblem || 'k',
+          startingElo: cloud.profile.ratings?.rapid ?? 1200,
+          guildMotto: cloud.profile.guildMotto || 'Clarity guides every square.',
+          settings: {
+            ...defaultSettings,
+            ...cloud.profile.settings,
+          },
+          cloudSeed: {
+            ratings: cloud.profile.ratings,
+            completedLessons: cloud.profile.completedLessons,
+            masteryMap: cloud.profile.masteryMap,
+            unlockedAchievements: cloud.profile.unlockedAchievements,
+            equippedBadgeId: cloud.profile.equippedBadgeId,
+            botsDefeated: cloud.profile.botsDefeated,
+            stampedCountries: cloud.profile.stampedCountries,
+            games: cloud.games,
+            customBots: cloud.customBots,
+            customLines: cloud.customLines,
+          },
+        });
+        if (restored.status === 'authenticated') {
+          onAuthenticated(restored);
+          return;
+        }
+      }
+
       setPendingGoogle({
         idToken,
         username: result.suggestedUsername,
@@ -270,6 +561,7 @@ export function AccountGate({
           ...defaultSettings,
           religion: starterReligion,
           uiTheme: starterTheme,
+          pieceStyle,
         },
       });
       if (res.status === 'authenticated') {
@@ -322,6 +614,7 @@ export function AccountGate({
           ...defaultSettings,
           religion: starterReligion,
           uiTheme: starterTheme,
+          pieceStyle,
         },
       });
       onAuthenticated(session);
@@ -358,374 +651,474 @@ export function AccountGate({
     }
   };
 
+  const files = 'abcdefgh';
+
   return (
     <div
-      className="min-h-dvh text-[#F5F3EE] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden"
+      className="min-h-dvh text-[#F5F3EE] flex flex-col justify-between relative overflow-hidden"
       style={{
         background:
-          'radial-gradient(1000px 540px at 16% 12%, rgba(212, 161, 53, 0.16), transparent 62%), radial-gradient(760px 480px at 88% 85%, rgba(212, 161, 53, 0.08), transparent 60%), linear-gradient(180deg, #171512 0%, #100F0D 100%)',
+          'radial-gradient(1100px 580px at 15% 10%, rgba(212, 161, 53, 0.18), transparent 60%), radial-gradient(880px 520px at 88% 88%, rgba(212, 161, 53, 0.10), transparent 58%), linear-gradient(180deg, #161411 0%, #0D0C0A 100%)',
       }}
     >
-      {/* Subtle geometric board horizon grid */}
+      {/* Subtle architectural chessboard horizon grid */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 opacity-[0.03]"
+        className="pointer-events-none fixed inset-0 opacity-[0.032]"
         style={{
           backgroundImage:
             'linear-gradient(to right, #D4A135 1px, transparent 1px), linear-gradient(to bottom, #D4A135 1px, transparent 1px)',
-          backgroundSize: '64px 64px',
+          backgroundSize: '72px 72px',
         }}
       />
 
-      <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border border-[#353028] bg-[#1B1916]/95 backdrop-blur-md shadow-[0_32px_96px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(240,201,94,0.12)] animate-panel-in">
-        {/* Left Editorial Hero + Interactive Classic Game Tableau */}
-        <div className="lg:col-span-6 relative bg-[#151310] border-b lg:border-b-0 lg:border-r border-[#2E2922] p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-7 overflow-hidden">
-          <div className="flex items-center justify-between gap-3">
-            <ChessComBrandLogo uiTheme={starterTheme} religion={starterReligion} />
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D4A135] font-semibold">
-              100% Free
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#FBF9F4] leading-[1.08]">
-              Master every square.
-              <span className="block text-[#D4A135]">Zero paywalls.</span>
-            </h1>
-            <p className="text-sm text-[#A5A096] leading-relaxed max-w-md">
-              Live online arenas, voiced historical bots, an interactive Opening Explorer, Midgame battles, and full engine analysis — all free in one place.
-            </p>
-          </div>
-
-          {/* Interactive Classic Position Preview */}
-          <div className="flex flex-col sm:flex-row lg:flex-col items-center sm:items-end lg:items-center gap-5 pt-1">
-            <ShowcaseBoard
-              fen={activeShowcase.fen}
-              lightSq={activeThemeMeta.lightSq}
-              darkSq={activeThemeMeta.darkSq}
-              highlights={activeShowcase.highlight}
-            />
-
-            <div className="w-full max-w-[300px] space-y-2.5">
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="font-display font-bold text-[#F5F3EE] truncate">
-                  {activeShowcase.title}
-                </span>
-                <span className="font-mono text-[10px] text-[#D4A135] shrink-0">
-                  {activeShowcase.theme}
-                </span>
-              </div>
-              <div className="text-[11px] font-mono text-[#8E887E]">
-                {activeShowcase.subtitle}
-              </div>
-              <div className="flex items-center gap-1.5 pt-0.5">
-                {SHOWCASE_POSITIONS.map((pos, idx) => (
-                  <button
-                    key={pos.id}
-                    type="button"
-                    onClick={() => setShowcaseIdx(idx)}
-                    aria-label={`Preview ${pos.title}`}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      idx === showcaseIdx
-                        ? 'w-8 bg-[#D4A135]'
-                        : 'w-2.5 bg-[#3B352D] hover:bg-[#5E5447]'
-                    }`}
-                  />
-                ))}
+      {/* Main Split Showcase & Auth Surface */}
+      <div className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-10">
+        <div className="w-full max-w-[1120px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] overflow-hidden border border-[#3B3429] bg-[#191714]/95 backdrop-blur-md shadow-[0_38px_110px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(246,213,119,0.16)] animate-panel-in">
+          {/* LEFT: Live Classic Masterpiece Stage */}
+          <div className="lg:col-span-6 relative bg-gradient-to-b from-[#151310] via-[#12100D] to-[#0F0E0B] border-b lg:border-b-0 lg:border-r border-[#2E2921] p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-7">
+            {/* Brand + Status Line */}
+            <div className="flex items-center justify-between gap-3">
+              <ChessComBrandLogo uiTheme={starterTheme} religion={starterReligion} />
+              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#D4A135] font-semibold">
+                100% Free Forever
               </div>
             </div>
-          </div>
 
-          {/* Quiet Editorial Proof Bar */}
-          <div className="pt-5 border-t border-[#2E2922] grid grid-cols-3 divide-x divide-[#2E2922] text-center">
-            <div className="px-2">
-              <div className="font-mono text-lg font-bold text-[#FBF9F4] tabular-nums">99</div>
-              <div className="text-[10px] uppercase tracking-[0.08em] text-[#8E887E]">Openings</div>
-            </div>
-            <div className="px-2">
-              <div className="font-mono text-lg font-bold text-[#FBF9F4] tabular-nums">16</div>
-              <div className="text-[10px] uppercase tracking-[0.08em] text-[#8E887E]">Midgames</div>
-            </div>
-            <div className="px-2">
-              <div className="font-mono text-lg font-bold text-[#D4A135] tabular-nums">49+</div>
-              <div className="text-[10px] uppercase tracking-[0.08em] text-[#8E887E]">Puzzles</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Clean Authentication Column */}
-        <div className="lg:col-span-6 p-7 sm:p-9 lg:p-11 flex flex-col justify-center">
-          <div className="w-full max-w-md mx-auto space-y-5">
-            {/* Concise Form Heading */}
-            <div className="space-y-1">
-              <h2 className="font-display text-2xl font-extrabold text-[#FBF9F4]">
-                {pendingGoogle
-                  ? 'Finish Google Setup'
-                  : registerStep === 'quiz' && mode === 'register'
-                    ? 'Starting Rank Quiz'
-                    : mode === 'login'
-                      ? 'Welcome back'
-                      : `Join ${brand.appName}`}
-              </h2>
-              <p className="text-xs text-[#9E988E] leading-relaxed">
-                {pendingGoogle || (mode === 'register' && registerStep === 'quiz')
-                  ? 'Solve 6 quick puzzles to set your starting Elo (100–700). Takebacks enabled.'
-                  : mode === 'login'
-                    ? `Sign in to continue your streak, ratings, and games.`
-                    : `Create your free player profile in seconds — synced across devices.`}
+            {/* Bold Editorial Headline */}
+            <div className="space-y-2.5">
+              <h1 className="font-display text-3xl sm:text-[40px] font-extrabold tracking-tight text-[#FCFBF7] leading-[1.04]">
+                Play like history.
+                <span className="block text-[#D4A135]">Own every square.</span>
+              </h1>
+              <p className="text-sm text-[#A6A095] leading-relaxed max-w-md">
+                Live arenas, voiced historical bots, an Opening Explorer, Midgame battles, and full engine review — zero locked features.
               </p>
             </div>
 
-            {errorMsg && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-[#2D1719] border border-[#EF4444]/50 text-xs text-[#FCA5A5] leading-relaxed"
-              >
-                {errorMsg}
-              </div>
-            )}
+            {/* Interactive Auto-Playing Masterpiece Chessboard */}
+            <div className="space-y-3.5">
+              {/* Game Selector Tabs */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-1 rounded-xl bg-[#0D0C0A] border border-[#2E2921] p-1">
+                  {SHOWCASE_GAMES.map((g, idx) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => selectShowcaseGame(idx)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                        idx === gameIdx
+                          ? 'bg-[#D4A135] text-[#141005]'
+                          : 'text-[#9E988E] hover:text-[#FBF9F4]'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
 
-            {/* First-time Google Onboarding + Placement Quiz */}
-            {pendingGoogle ? (
-              <div className="space-y-4">
-                <div className="p-3.5 rounded-xl bg-[#13110F] border border-[#2E2922] space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#22C55E] flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" />
-                      Connected with Google
-                    </span>
+                <div className="font-mono text-[11px] font-bold tabular-nums text-[#FBF9F4]">
+                  {snapshot.label}
+                  {snapshot.isMate ? (
+                    <span className="text-[#22C55E] ml-1.5">MATE</span>
+                  ) : snapshot.isCheck ? (
+                    <span className="text-[#FACC15] ml-1.5">CHECK</span>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Framed Tournament Board with Coordinates */}
+              <div className="relative mx-auto w-full max-w-[336px]">
+                <div
+                  className="relative aspect-square w-full rounded-2xl overflow-hidden border-2 shadow-[0_24px_56px_rgba(0,0,0,0.65)] select-none"
+                  style={{borderColor: `${activeThemeMeta.swatch}66`}}
+                >
+                  <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+                    {snapshot.board.map((row, r) =>
+                      row.map((cell, c) => {
+                        const sq = `${files[c]}${8 - r}`;
+                        const isLight = (r + c) % 2 === 0;
+                        const isLast =
+                          snapshot.lastMove &&
+                          (snapshot.lastMove.from === sq || snapshot.lastMove.to === sq);
+                        const isGliding = showcaseGlideSet.has(sq);
+                        return (
+                          <div
+                            key={sq}
+                            className="relative flex items-center justify-center"
+                            style={{
+                              backgroundColor: isLight
+                                ? activeThemeMeta.lightSq
+                                : activeThemeMeta.darkSq,
+                            }}
+                          >
+                            {isLast && (
+                              <div
+                                className="absolute inset-0 pointer-events-none animate-last-move"
+                                style={{backgroundColor: activeThemeMeta.highlight}}
+                              />
+                            )}
+                            {c === 0 && (
+                              <span
+                                className="absolute top-0.5 left-1 text-[8px] font-mono font-bold leading-none opacity-65 pointer-events-none"
+                                style={{color: isLight ? activeThemeMeta.darkSq : activeThemeMeta.lightSq}}
+                              >
+                                {8 - r}
+                              </span>
+                            )}
+                            {r === 7 && (
+                              <span
+                                className="absolute bottom-0.5 right-1 text-[8px] font-mono font-bold leading-none opacity-65 pointer-events-none"
+                                style={{color: isLight ? activeThemeMeta.darkSq : activeThemeMeta.lightSq}}
+                              >
+                                {files[c]}
+                              </span>
+                            )}
+                            {cell && !isGliding && (
+                              <div className="w-[82%] h-[82%] relative z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.38)]">
+                                <PieceSvg type={cell.type} color={cell.color} styleId={pieceStyle} />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }),
+                    )}
+                  </div>
+
+                  {showcaseCapture && (
+                    <div
+                      key={showcaseCapture.key}
+                      className="absolute pointer-events-none z-15 flex items-center justify-center animate-capture-fade"
+                      style={{
+                        left: `${showcaseCapture.col * 12.5}%`,
+                        top: `${showcaseCapture.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                      }}
+                    >
+                      <div className="w-[82%] h-[82%]">
+                        <PieceSvg
+                          type={showcaseCapture.type}
+                          color={showcaseCapture.color}
+                          styleId={pieceStyle}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {showcaseGlides.length > 0 && (
+                    <div className="absolute inset-0 pointer-events-none z-20">
+                      {showcaseGlides.map((g) => (
+                        <div
+                          key={g.key}
+                          ref={(el) => {
+                            if (el) glideRefs.current.set(g.key, el);
+                            else glideRefs.current.delete(g.key);
+                          }}
+                          className="absolute flex items-center justify-center will-change-transform"
+                          style={{
+                            left: `${g.toCol * 12.5}%`,
+                            top: `${g.toRow * 12.5}%`,
+                            width: '12.5%',
+                            height: '12.5%',
+                            transform: `translate3d(${g.fromDxPct}%, ${g.fromDyPct}%, 0)`,
+                          }}
+                        >
+                          <div className="w-[82%] h-[82%] drop-shadow-[0_4px_8px_rgba(0,0,0,0.36)]">
+                            <PieceSvg type={g.type} color={g.color} styleId={pieceStyle} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Playback Control Strip */}
+                <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#F5F3EE] truncate text-[11px]">
+                      {activeGame.event}
+                    </div>
+                    <div className="text-[10px] text-[#8E887E] truncate">{activeGame.note}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
-                        setPendingGoogle(null);
-                        setErrorMsg(null);
+                        setAutoPlay(false);
+                        setPly((p) => Math.max(0, p - 1));
                       }}
-                      className="text-[11px] text-[#9E988E] hover:text-white underline cursor-pointer"
+                      aria-label="Previous move"
+                      className="p-1.5 rounded-lg bg-[#1F1C18] hover:bg-[#2E2A24] border border-[#322C24] text-[#C9C4BA] cursor-pointer"
                     >
-                      Switch Account
+                      <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-semibold text-[#A5A096]">
-                        Username
-                      </label>
-                      <input
-                        type="text"
-                        value={pendingGoogle.username}
-                        onChange={(e) =>
-                          setPendingGoogle((prev) =>
-                            prev
-                              ? {...prev, username: sanitizeUsername(e.target.value)}
-                              : null,
-                          )
-                        }
-                        maxLength={24}
-                        className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs font-mono text-[#FBF9F4]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-semibold text-[#A5A096]">
-                        Display Name
-                      </label>
-                      <input
-                        type="text"
-                        value={pendingGoogle.displayName}
-                        onChange={(e) =>
-                          setPendingGoogle((prev) =>
-                            prev ? {...prev, displayName: e.target.value} : null,
-                          )
-                        }
-                        maxLength={40}
-                        className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <PlacementQuiz
-                  settings={{...defaultSettings, religion: starterReligion, uiTheme: starterTheme}}
-                  busy={busy}
-                  onBackToDetails={() => setPendingGoogle(null)}
-                  onCompleteQuiz={handleCompleteGoogleQuiz}
-                />
-              </div>
-            ) : (
-              <>
-                {/* Google One-Tap Button */}
-                {!(mode === 'register' && registerStep === 'quiz') && (
-                  <div className="space-y-4">
                     <button
                       type="button"
-                      disabled={googleBusy || busy}
-                      onClick={() => void handleGoogleSignIn()}
-                      className="w-full py-3 px-4 rounded-xl bg-[#FAF8F4] hover:bg-white disabled:opacity-60 text-[#16130E] text-sm font-bold flex items-center justify-center gap-2.5 shadow-sm cursor-pointer"
+                      onClick={() => setAutoPlay((v) => !v)}
+                      aria-label={autoPlay ? 'Pause replay' : 'Play replay'}
+                      className="p-1.5 rounded-lg bg-[#D4A135] hover:bg-[#E5B84B] text-[#141005] cursor-pointer"
                     >
-                      <GoogleBrandIcon />
-                      <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+                      {autoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     </button>
-
-                    <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.08em] text-[#787268]">
-                      <div className="h-px flex-1 bg-[#2E2922]" />
-                      <span>or</span>
-                      <div className="h-px flex-1 bg-[#2E2922]" />
-                    </div>
-                  </div>
-                )}
-
-                {/* Unified Gold Segmented Auth Switcher */}
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#13110F] border border-[#2E2922]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('register');
-                      setRegisterStep('details');
-                      setErrorMsg(null);
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      mode === 'register'
-                        ? 'bg-[#D4A135] text-[#141005]'
-                        : 'text-[#A5A096] hover:text-[#FBF9F4]'
-                    }`}
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Create Account
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      setErrorMsg(null);
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      mode === 'login'
-                        ? 'bg-[#D4A135] text-[#141005]'
-                        : 'text-[#A5A096] hover:text-[#FBF9F4]'
-                    }`}
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    Sign In
-                  </button>
-                </div>
-
-                {mode === 'login' ? (
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label htmlFor="login-username" className="text-xs font-semibold text-[#C9C4BA]">
-                        Username
-                      </label>
-                      <input
-                        id="login-username"
-                        type="text"
-                        value={username}
-                        onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
-                        placeholder="e.g. GrandmasterAlex"
-                        autoComplete="username"
-                        required
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#13110F] border border-[#353028] focus:border-[#D4A135] text-sm font-mono text-[#FBF9F4] placeholder-[#6B665D] outline-none"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="login-password" className="text-xs font-semibold text-[#C9C4BA]">
-                        Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="login-password"
-                          type={showPassword ? 'text' : 'password'}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Enter your password"
-                          autoComplete="current-password"
-                          required
-                          className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-[#13110F] border border-[#353028] focus:border-[#D4A135] text-sm text-[#FBF9F4] placeholder-[#6B665D] outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8E887E] hover:text-[#FBF9F4] cursor-pointer"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
                     <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full py-3.5 px-5 rounded-xl bg-[#D4A135] hover:bg-[#E5B84B] disabled:opacity-50 text-[#141005] font-display text-sm font-extrabold flex items-center justify-center gap-2 shadow-[0_3px_0_#8A6210] cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        setAutoPlay(false);
+                        setPly((p) => Math.min(activeGame.moves.length, p + 1));
+                      }}
+                      aria-label="Next move"
+                      className="p-1.5 rounded-lg bg-[#1F1C18] hover:bg-[#2E2A24] border border-[#322C24] text-[#C9C4BA] cursor-pointer"
                     >
-                      <LogIn className="w-4 h-4" />
-                      {busy ? 'Signing In…' : 'Sign In & Play'}
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+                </div>
+              </div>
 
-                    <p className="text-xs text-center text-[#8E887E]">
-                      New to {brand.appName}?{' '}
+              {/* Live Theme + Piece Style Swatches */}
+              <div className="pt-3 border-t border-[#2E2921] flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5">
+                  {STARTER_THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setStarterTheme(t.id)}
+                      title={`Preview ${t.label} theme`}
+                      aria-label={`Preview ${t.label} theme`}
+                      className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                        starterTheme === t.id
+                          ? 'ring-2 ring-white ring-offset-2 ring-offset-[#12100D] scale-110'
+                          : 'opacity-75 hover:opacity-100'
+                      }`}
+                      style={{backgroundColor: t.swatch}}
+                    />
+                  ))}
+                </div>
+                <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0D0C0A] border border-[#2E2921] p-0.5">
+                  {PIECE_STYLE_CHOICES.map((ps) => (
+                    <button
+                      key={ps.id}
+                      type="button"
+                      onClick={() => setPieceStyle(ps.id)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                        pieceStyle === ps.id
+                          ? 'bg-[#2E2921] text-[#FBF9F4]'
+                          : 'text-[#8E887E] hover:text-[#FBF9F4]'
+                      }`}
+                    >
+                      {ps.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT: Streamlined Auth Panel */}
+          <div className="lg:col-span-6 p-7 sm:p-9 lg:p-11 flex flex-col justify-center">
+            <div className="w-full max-w-md mx-auto space-y-5">
+              {/* Heading */}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em] text-[#D4A135]">
+                  <span>{brand.appName}</span>
+                  <span className="text-[#4A4236]" aria-hidden="true">·</span>
+                  <span className="text-[#9E988E]">99 Openings · 16 Midgames</span>
+                </div>
+                <h2 className="font-display text-2xl sm:text-[28px] font-extrabold text-[#FCFBF7] leading-tight">
+                  {pendingGoogle
+                    ? 'Finish Google Setup'
+                    : registerStep === 'quiz' && mode === 'register'
+                      ? 'Starting Rank Quiz'
+                      : mode === 'login'
+                        ? 'Welcome back'
+                        : 'Create your free account'}
+                </h2>
+                <p className="text-xs sm:text-[13px] text-[#9E988E] leading-relaxed">
+                  {pendingGoogle || (mode === 'register' && registerStep === 'quiz')
+                    ? 'Solve 6 quick puzzles to earn your starting Elo (100–700). Takebacks are enabled.'
+                    : mode === 'login'
+                      ? 'Pick up your ratings, streak, openings, and saved games.'
+                      : 'Sign in with Google in one tap, or pick a username below.'}
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-[#2D1719] border border-[#EF4444]/50 text-xs text-[#FCA5A5] leading-relaxed"
+                >
+                  {errorMsg}
+                </div>
+              )}
+
+              {/* First-time Google Onboarding + Placement Quiz */}
+              {pendingGoogle ? (
+                <div className="space-y-4">
+                  <div className="p-3.5 rounded-xl bg-[#13110F] border border-[#2E2922] space-y-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#22C55E] flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4" />
+                        Connected with Google
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
-                          setMode('register');
-                          setRegisterStep('details');
+                          setPendingGoogle(null);
                           setErrorMsg(null);
                         }}
-                        className="text-[#D4A135] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px] text-[#9E988E] hover:text-white underline cursor-pointer"
                       >
-                        Create a free account
+                        Switch Account
                       </button>
-                    </p>
-                  </form>
-                ) : registerStep === 'quiz' ? (
-                  <PlacementQuiz
-                    settings={{...defaultSettings, religion: starterReligion, uiTheme: starterTheme}}
-                    busy={busy}
-                    onBackToDetails={() => {
-                      setRegisterStep('details');
-                      setErrorMsg(null);
-                    }}
-                    onCompleteQuiz={handleCompleteWithQuizElo}
-                  />
-                ) : (
-                  <form onSubmit={handleContinueToQuiz} className="space-y-4">
-                    <div className="space-y-3">
-                      <div className="space-y-1.5">
-                        <label htmlFor="reg-username" className="text-xs font-semibold text-[#C9C4BA]">
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-[#A5A096]">
                           Username
                         </label>
                         <input
-                          id="reg-username"
+                          type="text"
+                          value={pendingGoogle.username}
+                          onChange={(e) =>
+                            setPendingGoogle((prev) =>
+                              prev
+                                ? {...prev, username: sanitizeUsername(e.target.value)}
+                                : null,
+                            )
+                          }
+                          maxLength={24}
+                          className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs font-mono text-[#FBF9F4]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-[#A5A096]">
+                          Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={pendingGoogle.displayName}
+                          onChange={(e) =>
+                            setPendingGoogle((prev) =>
+                              prev ? {...prev, displayName: e.target.value} : null,
+                            )
+                          }
+                          maxLength={40}
+                          className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <PlacementQuiz
+                    settings={{
+                      ...defaultSettings,
+                      religion: starterReligion,
+                      uiTheme: starterTheme,
+                      pieceStyle,
+                    }}
+                    busy={busy}
+                    onBackToDetails={() => setPendingGoogle(null)}
+                    onCompleteQuiz={handleCompleteGoogleQuiz}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Google One-Tap Button */}
+                  {!(mode === 'register' && registerStep === 'quiz') && (
+                    <div className="space-y-4">
+                      <button
+                        type="button"
+                        disabled={googleBusy || busy}
+                        onClick={() => void handleGoogleSignIn()}
+                        className="w-full py-3.5 px-4 rounded-xl bg-[#FCFBF7] hover:bg-white disabled:opacity-60 text-[#15120E] text-sm font-bold flex items-center justify-center gap-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.28)] cursor-pointer"
+                      >
+                        <GoogleBrandIcon />
+                        <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+                      </button>
+
+                      <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.12em] text-[#787268]">
+                        <div className="h-px flex-1 bg-[#2E2922]" />
+                        <span>or username</span>
+                        <div className="h-px flex-1 bg-[#2E2922]" />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Unified Gold Segmented Auth Switcher */}
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#12100D] border border-[#2E2922]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setRegisterStep('details');
+                        setErrorMsg(null);
+                      }}
+                      className={`py-2.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        mode === 'register'
+                          ? 'bg-[#D4A135] text-[#141005]'
+                          : 'text-[#A5A096] hover:text-[#FBF9F4]'
+                      }`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Create Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setErrorMsg(null);
+                      }}
+                      className={`py-2.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        mode === 'login'
+                          ? 'bg-[#D4A135] text-[#141005]'
+                          : 'text-[#A5A096] hover:text-[#FBF9F4]'
+                      }`}
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      Sign In
+                    </button>
+                  </div>
+
+                  {mode === 'login' ? (
+                    <form onSubmit={handleLogin} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="login-username"
+                          className="text-xs font-semibold text-[#C9C4BA]"
+                        >
+                          Username
+                        </label>
+                        <input
+                          id="login-username"
                           type="text"
                           value={username}
                           onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
-                          placeholder="e.g. KnightRunner99"
-                          maxLength={24}
+                          placeholder="e.g. GrandmasterAlex"
                           autoComplete="username"
                           required
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#13110F] border border-[#353028] focus:border-[#D4A135] text-sm font-mono text-[#FBF9F4] placeholder-[#6B665D] outline-none"
+                          className="w-full px-3.5 py-3 rounded-xl bg-[#12100D] border border-[#353028] focus:border-[#D4A135] text-sm font-mono text-[#FBF9F4] placeholder-[#666057] outline-none"
                         />
-                        <div className="text-[11px] text-[#787268]">
-                          3–24 characters · letters, numbers, or underscores
-                        </div>
                       </div>
 
                       <div className="space-y-1.5">
-                        <label htmlFor="reg-password" className="text-xs font-semibold text-[#C9C4BA]">
+                        <label
+                          htmlFor="login-password"
+                          className="text-xs font-semibold text-[#C9C4BA]"
+                        >
                           Password
                         </label>
                         <div className="relative">
                           <input
-                            id="reg-password"
+                            id="login-password"
                             type={showPassword ? 'text' : 'password'}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            placeholder="At least 6 characters"
-                            minLength={6}
-                            maxLength={128}
-                            autoComplete="new-password"
+                            placeholder="Enter your password"
+                            autoComplete="current-password"
                             required
-                            className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-[#13110F] border border-[#353028] focus:border-[#D4A135] text-sm text-[#FBF9F4] placeholder-[#6B665D] outline-none"
+                            className="w-full px-3.5 py-3 pr-11 rounded-xl bg-[#12100D] border border-[#353028] focus:border-[#D4A135] text-sm text-[#FBF9F4] placeholder-[#666057] outline-none"
                           />
                           <button
                             type="button"
@@ -733,160 +1126,276 @@ export function AccountGate({
                             aria-label={showPassword ? 'Hide password' : 'Show password'}
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8E887E] hover:text-[#FBF9F4] cursor-pointer"
                           >
-                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            {showPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
                           </button>
                         </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-[#787268]">
-                          <Lock className="w-3 h-3" />
-                          <span>Encrypted on server</span>
-                        </div>
                       </div>
-                    </div>
 
-                    {/* Collapsible Profile & Theme Customization */}
-                    <div className="rounded-xl border border-[#2E2922] bg-[#13110F]/70 overflow-hidden">
                       <button
-                        type="button"
-                        onClick={() => setShowCustomize((v) => !v)}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-[#C9C4BA] hover:text-[#FBF9F4] cursor-pointer"
+                        type="submit"
+                        disabled={busy}
+                        className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-b from-[#F0C95E] to-[#CF9826] hover:from-[#F6D577] hover:to-[#DCA530] disabled:opacity-50 text-[#141005] font-display text-sm font-extrabold flex items-center justify-center gap-2 shadow-[0_3px_0_#8A6210,0_10px_24px_rgba(212,161,53,0.18)] cursor-pointer"
                       >
-                        <span className="flex items-center gap-2">
-                          <Sparkles className="w-3.5 h-3.5 text-[#D4A135]" />
-                          Customize piece, theme & profile
-                          <span className="text-[10px] font-normal text-[#787268]">(optional)</span>
-                        </span>
-                        {showCustomize ? (
-                          <ChevronUp className="w-4 h-4 text-[#8E887E]" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-[#8E887E]" />
-                        )}
+                        <LogIn className="w-4 h-4" />
+                        {busy ? 'Signing In…' : 'Sign In & Play'}
                       </button>
 
-                      {showCustomize && (
-                        <div className="px-3.5 pb-3.5 pt-2 border-t border-[#2E2922] space-y-3.5">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            <div className="space-y-1">
-                              <label className="text-[11px] font-semibold text-[#A5A096]">
-                                Display Name
-                              </label>
-                              <input
-                                type="text"
-                                value={displayName}
-                                onChange={(e) => setDisplayName(e.target.value)}
-                                placeholder="Your name on the board"
-                                maxLength={40}
-                                className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <label className="text-[11px] font-semibold text-[#A5A096]">
-                                Personal Motto
-                              </label>
-                              <input
-                                type="text"
-                                value={guildMotto}
-                                onChange={(e) => setGuildMotto(e.target.value)}
-                                maxLength={140}
-                                className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="text-[11px] font-semibold text-[#A5A096]" htmlFor="gate-religion">
-                              Worldview & Arena Name
-                            </label>
-                            <select
-                              id="gate-religion"
-                              value={starterReligion}
-                              onChange={(e) => setStarterReligion(e.target.value as ReligionId)}
-                              className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs font-semibold text-[#FBF9F4] cursor-pointer"
+                      <p className="text-xs text-center text-[#8E887E]">
+                        New to {brand.appName}?{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('register');
+                            setRegisterStep('details');
+                            setErrorMsg(null);
+                          }}
+                          className="text-[#D4A135] font-semibold hover:underline cursor-pointer"
+                        >
+                          Create a free account
+                        </button>
+                      </p>
+                    </form>
+                  ) : registerStep === 'quiz' ? (
+                    <PlacementQuiz
+                      settings={{
+                        ...defaultSettings,
+                        religion: starterReligion,
+                        uiTheme: starterTheme,
+                        pieceStyle,
+                      }}
+                      busy={busy}
+                      onBackToDetails={() => {
+                        setRegisterStep('details');
+                        setErrorMsg(null);
+                      }}
+                      onCompleteQuiz={handleCompleteWithQuizElo}
+                    />
+                  ) : (
+                    <form onSubmit={handleContinueToQuiz} className="space-y-4">
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <label
+                              htmlFor="reg-username"
+                              className="text-xs font-semibold text-[#C9C4BA]"
                             >
-                              {RELIGION_OPTIONS.map((opt) => (
-                                <option key={opt.id} value={opt.id}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
+                              Username
+                            </label>
+                            {username.trim().length > 0 && (
+                              <span className="font-mono text-[10px] text-[#D4A135] truncate">
+                                @{sanitizeUsername(username)}
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            id="reg-username"
+                            type="text"
+                            value={username}
+                            onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
+                            placeholder="e.g. KnightRunner99"
+                            maxLength={24}
+                            autoComplete="username"
+                            required
+                            className="w-full px-3.5 py-3 rounded-xl bg-[#12100D] border border-[#353028] focus:border-[#D4A135] text-sm font-mono text-[#FBF9F4] placeholder-[#666057] outline-none"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <label
+                              htmlFor="reg-password"
+                              className="text-xs font-semibold text-[#C9C4BA]"
+                            >
+                              Password
+                            </label>
+                            {pwStrength.label && (
+                              <span className="font-mono text-[10px] font-semibold text-[#A5A096]">
+                                {pwStrength.label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="relative">
+                            <input
+                              id="reg-password"
+                              type={showPassword ? 'text' : 'password'}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="At least 6 characters"
+                              minLength={6}
+                              maxLength={128}
+                              autoComplete="new-password"
+                              required
+                              className="w-full px-3.5 py-3 pr-11 rounded-xl bg-[#12100D] border border-[#353028] focus:border-[#D4A135] text-sm text-[#FBF9F4] placeholder-[#666057] outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              aria-label={showPassword ? 'Hide password' : 'Show password'}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8E887E] hover:text-[#FBF9F4] cursor-pointer"
+                            >
+                              {showPassword ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
                           </div>
 
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold text-[#A5A096]">Piece Emblem</div>
-                            <div className="grid grid-cols-6 gap-1.5">
-                              {EMBLEM_OPTIONS.map((opt) => {
-                                const active = avatarEmblem === opt.id;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => setAvatarEmblem(opt.id)}
-                                    className={`p-1.5 rounded-lg border flex flex-col items-center gap-0.5 cursor-pointer ${
-                                      active
-                                        ? 'bg-[#2A210D] border-[#D4A135]'
-                                        : 'bg-[#1B1916] border-[#2E2922] hover:border-[#52493D]'
-                                    }`}
-                                  >
-                                    <div className="w-6 h-6">
-                                      <PieceSvg type={opt.id} color="w" styleId="angelic" />
-                                    </div>
-                                    <span className="text-[9px] font-medium text-[#C9C4BA]">{opt.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold text-[#A5A096]">Board & UI Theme</div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {STARTER_THEMES.map((t) => (
-                                <button
-                                  key={t.id}
-                                  type="button"
-                                  onClick={() => setStarterTheme(t.id)}
-                                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer ${
-                                    starterTheme === t.id
-                                      ? 'bg-[#2A210D] border-[#D4A135] text-[#FBF9F4]'
-                                      : 'bg-[#1B1916] border-[#2E2922] text-[#C9C4BA] hover:border-[#52493D]'
+                          {/* 4-segment password strength meter */}
+                          {password.length > 0 && (
+                            <div className="grid grid-cols-4 gap-1 pt-0.5" aria-hidden="true">
+                              {[1, 2, 3, 4].map((lvl) => (
+                                <div
+                                  key={lvl}
+                                  className={`h-1 rounded-full transition-colors ${
+                                    lvl <= pwStrength.score ? pwStrength.colorClass : 'bg-[#2E2922]'
                                   }`}
-                                >
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                                    style={{backgroundColor: t.swatch}}
-                                  />
-                                  <span className="truncate">{t.label}</span>
-                                </button>
+                                />
                               ))}
                             </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#787268]">
+                            <Lock className="w-3 h-3" />
+                            <span>Encrypted on server · 6+ characters</span>
                           </div>
                         </div>
-                      )}
-                    </div>
+                      </div>
 
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full py-3.5 px-5 rounded-xl bg-[#D4A135] hover:bg-[#E5B84B] disabled:opacity-50 text-[#141005] font-display text-sm font-extrabold flex items-center justify-center gap-2 shadow-[0_3px_0_#8A6210] cursor-pointer"
-                    >
-                      Continue to Rank Quiz
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                      {/* Collapsible Profile & Piece Emblem Customization */}
+                      <div className="rounded-xl border border-[#2E2922] bg-[#12100D]/80 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowCustomize((v) => !v)}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-[#C9C4BA] hover:text-[#FBF9F4] cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Sparkles className="w-3.5 h-3.5 text-[#D4A135]" />
+                            Customize emblem & profile
+                            <span className="text-[10px] font-normal text-[#787268]">
+                              (optional)
+                            </span>
+                          </span>
+                          {showCustomize ? (
+                            <ChevronUp className="w-4 h-4 text-[#8E887E]" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-[#8E887E]" />
+                          )}
+                        </button>
 
-                    <p className="text-[11px] text-center text-[#787268]">
-                      Step 1 of 2 · Next you’ll solve 6 quick puzzles (100–700 Elo)
-                    </p>
-                  </form>
-                )}
-              </>
-            )}
+                        {showCustomize && (
+                          <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#2E2922] space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-[#A5A096]">
+                                  Display Name
+                                </label>
+                                <input
+                                  type="text"
+                                  value={displayName}
+                                  onChange={(e) => setDisplayName(e.target.value)}
+                                  placeholder="Your name on the board"
+                                  maxLength={40}
+                                  className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-[#A5A096]">
+                                  Personal Motto
+                                </label>
+                                <input
+                                  type="text"
+                                  value={guildMotto}
+                                  onChange={(e) => setGuildMotto(e.target.value)}
+                                  maxLength={140}
+                                  className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
+                                />
+                              </div>
+                            </div>
 
-            {/* Quiet Install Footer */}
-            <div className="pt-4 border-t border-[#2E2922] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-[11px] text-[#8E887E]">
-                <Globe className="w-3.5 h-3.5 text-[#D4A135] shrink-0" />
-                <span>Play on web or install app</span>
+                            <div className="space-y-1">
+                              <label
+                                className="text-[11px] font-semibold text-[#A5A096]"
+                                htmlFor="gate-religion"
+                              >
+                                Worldview & Arena Name
+                              </label>
+                              <select
+                                id="gate-religion"
+                                value={starterReligion}
+                                onChange={(e) => setStarterReligion(e.target.value as ReligionId)}
+                                className="w-full px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs font-semibold text-[#FBF9F4] cursor-pointer"
+                              >
+                                {RELIGION_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-semibold text-[#A5A096]">
+                                Piece Emblem
+                              </div>
+                              <div className="grid grid-cols-6 gap-1.5">
+                                {EMBLEM_OPTIONS.map((opt) => {
+                                  const active = avatarEmblem === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setAvatarEmblem(opt.id)}
+                                      className={`p-1.5 rounded-lg border flex flex-col items-center gap-0.5 cursor-pointer ${
+                                        active
+                                          ? 'bg-[#2A210D] border-[#D4A135]'
+                                          : 'bg-[#1B1916] border-[#2E2922] hover:border-[#52493D]'
+                                      }`}
+                                    >
+                                      <div className="w-6 h-6">
+                                        <PieceSvg type={opt.id} color="w" styleId={pieceStyle} />
+                                      </div>
+                                      <span className="text-[9px] font-medium text-[#C9C4BA]">
+                                        {opt.label}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-b from-[#F0C95E] to-[#CF9826] hover:from-[#F6D577] hover:to-[#DCA530] disabled:opacity-50 text-[#141005] font-display text-sm font-extrabold flex items-center justify-center gap-2 shadow-[0_3px_0_#8A6210,0_10px_24px_rgba(212,161,53,0.18)] cursor-pointer"
+                      >
+                        Continue to Rank Quiz
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+
+                      <p className="text-[11px] text-center text-[#787268]">
+                        Step 1 of 2 · Next: 6 quick puzzles to set your 100–700 Elo
+                      </p>
+                    </form>
+                  )}
+                </>
+              )}
+
+              {/* Quiet Install Footer */}
+              <div className="pt-4 border-t border-[#2E2922] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-[11px] text-[#8E887E]">
+                  <Globe className="w-3.5 h-3.5 text-[#D4A135] shrink-0" />
+                  <span>Web & installable app</span>
+                </div>
+                <PWAInstallButton compact religion={starterReligion} />
               </div>
-              <PWAInstallButton compact religion={starterReligion} />
             </div>
           </div>
         </div>

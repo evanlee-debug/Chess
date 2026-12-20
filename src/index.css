@@ -38,9 +38,14 @@
 
   button,
   a {
-    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-    transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+
+  button:not(:disabled):active {
+    opacity: 0.88;
+    transition-duration: 140ms;
   }
 
   button:focus-visible,
@@ -893,22 +898,207 @@ html.theme-heaven ::-webkit-scrollbar-thumb {
 
 @keyframes panelIn {
   0% {
-    transform: translateY(8px) scale(0.985);
+    transform: translate3d(0, 10px, 0) scale(0.988);
     opacity: 0;
   }
   100% {
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
+  }
+}
+
+@keyframes backdropFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideRight {
+  0% {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideLeft {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  0% {
+    transform: translate3d(0, 10px, 0) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes popoverDropIn {
+  0% {
+    transform: translate3d(0, -8px, 0) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes topToastIn {
+  0% {
+    transform: translate3d(0, -18px, 0) scale(0.93);
+    opacity: 0;
+  }
+  70% {
+    transform: translate3d(0, 2px, 0) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes toastProgressDrain {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes legalDotPop {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pieceCaptureFade {
+  0% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(0.62);
+    opacity: 0;
+  }
+}
+
+@keyframes lastMoveFade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes promotionPop {
+  0% {
+    transform: scale(0.88) translate3d(0, -6px, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes checkBreathe {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.62;
   }
 }
 
 .animate-toast-in,
 .animate-toast-up {
-  animation: toastSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: toastSlideUp 220ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
 }
 
 .animate-panel-in {
-  animation: panelIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: panelIn 220ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn 190ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.animate-drawer-in {
+  animation: drawerSlideRight 250ms cubic-bezier(0.18, 0.92, 0.24, 1) both;
+}
+
+.animate-drawer-left-in {
+  animation: drawerSlideLeft 250ms cubic-bezier(0.18, 0.92, 0.24, 1) both;
+}
+
+.animate-modal-in {
+  animation: modalPopIn 210ms cubic-bezier(0.18, 0.92, 0.24, 1) both;
+}
+
+.animate-popover-in {
+  transform-origin: top right;
+  animation: popoverDropIn 180ms cubic-bezier(0.18, 0.92, 0.24, 1) both;
+}
+
+.animate-top-toast-in {
+  animation: topToastIn 260ms cubic-bezier(0.18, 0.95, 0.28, 1) both;
+}
+
+.animate-toast-progress {
+  transform-origin: left center;
+  animation: toastProgressDrain linear forwards;
+}
+
+.animate-dot-pop {
+  animation: legalDotPop 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+.animate-capture-fade {
+  animation: pieceCaptureFade 300ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.animate-last-move {
+  animation: lastMoveFade 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.animate-promo-pop {
+  animation: promotionPop 170ms cubic-bezier(0.2, 1.15, 0.32, 1) both;
+}
+
+.animate-check-breathe {
+  animation:
+    checkPulseSettle 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    checkBreathe 1.8s ease-in-out 200ms infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -111,6 +111,18 @@ export async function authenticateWithFirebaseToken(payload: {
   startingElo?: number;
   guildMotto?: string;
   settings?: ChessSettings;
+  cloudSeed?: {
+    ratings?: PlayerRatings;
+    completedLessons?: string[];
+    masteryMap?: Record<string, number>;
+    unlockedAchievements?: string[];
+    equippedBadgeId?: string | null;
+    botsDefeated?: string[];
+    stampedCountries?: string[];
+    games?: ArchivedGame[];
+    customBots?: BotProfile[];
+    customLines?: GambitLine[];
+  };
 }): Promise<ExternalAuthStepResult> {
   return apiJson<ExternalAuthStepResult>('/api/auth/oauth-firebase', {
     method: 'POST',

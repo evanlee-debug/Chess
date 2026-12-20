@@ -64,6 +64,7 @@ import {
 import {countryCodeToFlag} from '../../catalog/countryPassports';
 import {detectBotWinAchievements, detectMoveAchievements} from '../../utils/achievementEngine';
 import {getReligionBrand, isBotVisibleForReligion, RELIGION_OPTIONS} from '../../utils/religionBrand';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {BotPortraitAvatar} from '../ChessComIcons';
 import {ChurchQuoteCard} from '../ChurchQuoteCard';
@@ -358,6 +359,16 @@ export function BotsModule({
         }
       }
       const eventType = result === '1/2-1/2' ? 'draw' : playerWon ? 'win' : 'loss';
+      notifyApp({
+        kind: playerWon ? 'win' : result === '1/2-1/2' ? 'info' : 'warning',
+        title: playerWon
+          ? `You Beat ${selectedBot.name}!`
+          : result === '1/2-1/2'
+            ? `Draw vs ${selectedBot.name}`
+            : `${selectedBot.name} Won`,
+        subtitle: reason,
+        push: playerWon,
+      });
       const recentBotLines = chatMessagesRef.current
         .filter((m) => m.sender === 'bot')
         .map((m) => m.text);

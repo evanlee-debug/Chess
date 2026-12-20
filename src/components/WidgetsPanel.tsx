@@ -391,13 +391,13 @@ export function WidgetsPanel({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-[3px]"
+        className="fixed inset-0 bg-black/60 backdrop-blur-[3px] animate-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
         aria-label="ChessEon interactive widgets"
-        className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6]"
+        className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6] animate-drawer-in"
       >
         <div className="px-5 py-4 border-b border-[#242B35] flex items-center justify-between shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

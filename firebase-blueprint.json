@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Chess player account profile, ratings, theme & board preferences, and study progress without PII.",
+      "description": "Chess player account profile, ratings, theme & board preferences, country passport stamps, and study progress without PII.",
       "type": "object",
       "properties": {
         "uid": {
@@ -53,6 +53,9 @@
           "maxLength": 64
         },
         "botsDefeated": {
+          "type": "array"
+        },
+        "stampedCountries": {
           "type": "array"
         },
         "createdAt": {
@@ -378,7 +381,7 @@
       "schema": {
         "$ref": "#/entities/UserProfile"
       },
-      "description": "Player account profile, theme/board settings, ratings, and lesson/opening mastery."
+      "description": "Player account profile, theme/board settings, ratings, defeated bots, passport stamps, and lesson/opening mastery."
     },
     "/users/{userId}/private/{docId}": {
       "schema": {

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {CHESS_LESSONS, TACTIC_PATTERNS_20, type TacticPatternLesson} from '../../catalog/lessons';
 import type {BoardArrow, ChessLesson, ChessSettings} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
@@ -396,6 +397,11 @@ export function LessonsModule({
       if (attempted.san !== expectedSan) {
         playChessSound('wrong', settings);
         setTacticFeedback(`Not quite (${attempted.san}). Hint: ${activeTactic.hint}`);
+        notifyApp({
+          kind: 'warning',
+          title: `Try Again (${attempted.san})`,
+          subtitle: activeTactic.hint,
+        });
         return false;
       }
 
@@ -411,12 +417,22 @@ export function LessonsModule({
         setTacticFeedback(activeTactic.explanation);
         playChessSound('correct', settings);
         markTacticLearned(activeTactic.id);
+        notifyApp({
+          kind: 'win',
+          title: `Tactic Mastered: ${activeTactic.title}!`,
+          subtitle: activeTactic.explanation,
+        });
         return true;
       }
 
       setTacticPly(nextPly);
       setTacticFeedback(`Nice! ${attempted.san} played — watch the forced response...`);
       playChessSound('correct', settings);
+      notifyApp({
+        kind: 'correct',
+        title: `Correct: ${attempted.san}!`,
+        subtitle: 'Nice tactical eye — finish the sequence.',
+      });
 
       const replySan = activeTactic.line[nextPly];
       tacticReplyTimerRef.current = window.setTimeout(() => {
@@ -433,6 +449,11 @@ export function LessonsModule({
             setTacticSolved(true);
             setTacticFeedback(activeTactic.explanation);
             markTacticLearned(activeTactic.id);
+            notifyApp({
+              kind: 'win',
+              title: `Tactic Mastered: ${activeTactic.title}!`,
+              subtitle: activeTactic.explanation,
+            });
           } else {
             setTacticFeedback(`Opponent forced: ${replyMove.san}. Now find the winning follow-up!`);
           }
@@ -565,11 +586,28 @@ export function LessonsModule({
 
       if (stepIdx === activeLesson.steps.length - 1) {
         onCompleteLesson(activeLesson.id);
+        notifyApp({
+          kind: 'win',
+          title: `Lesson Complete: ${activeLesson.title}!`,
+          subtitle: activeStep.successNote,
+          push: true,
+        });
+      } else {
+        notifyApp({
+          kind: 'correct',
+          title: `Right Move: ${attempted.san}!`,
+          subtitle: activeStep.successNote,
+        });
       }
       return true;
     } else {
       playChessSound('wrong', settings);
       setFeedback(`Not quite (${attempted.san}). Hint: ${activeStep.hint}`);
+      notifyApp({
+        kind: 'warning',
+        title: `Not Quite (${attempted.san})`,
+        subtitle: activeStep.hint,
+      });
       return false;
     }
   };
@@ -621,6 +659,11 @@ export function LessonsModule({
       if (c.isCheckmate()) {
         playChessSound('gameEnd', settings);
         setBasicStatus(`Checkmate with ${m.san}! Click Reset Demo to try again.`);
+        notifyApp({
+          kind: 'win',
+          title: `Checkmate (${m.san})!`,
+          subtitle: 'You nailed the basics demo!',
+        });
       } else if (c.isCheck()) {
         playChessSound('check', settings);
         setBasicStatus(`Played ${m.san} — Check!`);

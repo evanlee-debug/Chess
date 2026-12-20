@@ -29,6 +29,7 @@ import type {
   ChessSettings,
   MoveClassification,
 } from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {ChessEditStudio} from '../ChessEditStudio';
 import {InteractiveChessboard, type BoardSquareBadge} from '../InteractiveChessboard';
@@ -156,6 +157,11 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
     link.href = canvas.toDataURL('image/png');
     link.click();
     setCopyToast('Card exported!');
+    notifyApp({
+      kind: 'correct',
+      title: 'Review Card Exported!',
+      subtitle: 'Saved chesseon-game-review.png to your downloads.',
+    });
     window.setTimeout(() => setCopyToast(''), 2000);
   };
 
@@ -613,6 +619,11 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
                   onClick={() => {
                     navigator.clipboard?.writeText(pgnInput).catch(() => {});
                     setCopyToast('PGN copied!');
+                    notifyApp({
+                      kind: 'info',
+                      title: 'PGN Copied!',
+                      subtitle: 'Ready to paste or share anywhere.',
+                    });
                     window.setTimeout(() => setCopyToast(''), 1800);
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#161B22] border border-[#2A323D] hover:border-[#D4A135]/50 font-semibold text-[#E5E7EB] cursor-pointer"

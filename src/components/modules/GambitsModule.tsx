@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import type {BoardArrow, ChessSettings, GambitLine, GambitMoveStep} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {OpeningExplorerWidget} from '../OpeningExplorerWidget';
@@ -376,6 +377,12 @@ export function GambitsModule({
       const prev = masteryMap[activeLine.id] ?? 0;
       onUpdateMastery(activeLine.id, Math.max(prev, earned));
       playChessSound('correct', settings);
+      notifyApp({
+        kind: earned >= 100 ? 'win' : 'correct',
+        title: earned >= 100 ? `Line Mastered: ${activeLine.name}!` : `Line Complete: ${activeLine.name}`,
+        subtitle: `Score: ${earned}% mastery (${mistakesInLine === 0 ? 'Flawless run!' : `${mistakesInLine} miss${mistakesInLine === 1 ? '' : 'es'}`})`,
+        push: earned >= 100,
+      });
       return;
     }
 
@@ -453,10 +460,22 @@ export function GambitsModule({
       setPlyIndex((p) => p + 1);
       setFeedback({type: 'success', text: `✓ ${expected.san}: ${expected.comment}`});
       playChessSound('correct', settings);
+      if (plyIndex + 1 < activeLine.moves.length) {
+        notifyApp({
+          kind: 'correct',
+          title: `Correct: ${expected.san}!`,
+          subtitle: expected.comment,
+        });
+      }
       return true;
     } else {
       setMistakesInLine((m) => m + 1);
       playChessSound('wrong', settings);
+      notifyApp({
+        kind: 'warning',
+        title: `Off Book (${attempted.san})`,
+        subtitle: `Expected a sharper move in ${activeLine.name}.`,
+      });
       const hintProbe = new Chess(c.fen());
       try {
         const expMove = hintProbe.move(expected.san);

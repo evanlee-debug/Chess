@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {ChessSettings} from '../../types/chess';
+import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {ChessClockPanel} from '../ChessClockPanel';
 import {InteractiveChessboard} from '../InteractiveChessboard';
@@ -202,8 +203,18 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
       setMode('teach');
       setStatusMsg('Loaded scanned FEN into the Board Editor. Verify pieces or tap Test Legal Moves!');
       playChessSound('move', settings);
+      notifyApp({
+        kind: 'correct',
+        title: 'Position Loaded!',
+        subtitle: 'FEN imported into the Board Editor.',
+      });
     } catch {
       setScanFeedback('That FEN could not be parsed. Double-check rank slashes (/) and piece letters.');
+      notifyApp({
+        kind: 'error',
+        title: 'Invalid FEN',
+        subtitle: 'Check rank slashes (/) and piece letters.',
+      });
     }
   };
 
@@ -531,6 +542,11 @@ export function SandboxModule({settings, onOpenAnalysis}: SandboxModuleProps) {
             try {
               const c = new Chess(fen);
               onOpenAnalysis(c.pgn());
+              notifyApp({
+                kind: 'info',
+                title: 'Sent to Analysis',
+                subtitle: 'Opening your custom position in Engine Review.',
+              });
             } catch {
               // ignore
             }

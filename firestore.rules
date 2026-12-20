@@ -63,7 +63,9 @@ service cloud.firestore {
           'coordinates', 'premoves', 'autoQueen', 'rightClickDraw',
           'handDrawHintLines', 'soundEnabled', 'soundVolume', 'flipped',
           'animationSpeed', 'showMoveClassification', 'confirmResign',
-          'highlightLastMove', 'highlightCheck', 'hintArrowStyle', 'editFxPreset', 'voiceAutoPlay'
+          'highlightLastMove', 'highlightCheck', 'hintArrowStyle', 'editFxPreset',
+          'voiceAutoPlay', 'showSuggestionArrows', 'showThreatArrows',
+          'analysisMaxTimeMs', 'playAs', 'vibration', 'emotes', 'zenMode'
         ])
         && (!('religion' in s) || (s.religion is string && s.religion.size() <= 24))
         && s.uiTheme is string && s.uiTheme.size() <= 32
@@ -86,7 +88,14 @@ service cloud.firestore {
         && (!('highlightCheck' in s) || s.highlightCheck is bool)
         && (!('hintArrowStyle' in s) || (s.hintArrowStyle is string && s.hintArrowStyle.size() <= 24))
         && (!('editFxPreset' in s) || (s.editFxPreset is string && s.editFxPreset.size() <= 24))
-        && (!('voiceAutoPlay' in s) || s.voiceAutoPlay is bool);
+        && (!('voiceAutoPlay' in s) || s.voiceAutoPlay is bool)
+        && (!('showSuggestionArrows' in s) || s.showSuggestionArrows is bool)
+        && (!('showThreatArrows' in s) || s.showThreatArrows is bool)
+        && (!('analysisMaxTimeMs' in s) || (s.analysisMaxTimeMs is int && s.analysisMaxTimeMs >= 100 && s.analysisMaxTimeMs <= 30000))
+        && (!('playAs' in s) || (s.playAs is string && s.playAs in ['w', 'b', 'random']))
+        && (!('vibration' in s) || s.vibration is bool)
+        && (!('emotes' in s) || s.emotes is bool)
+        && (!('zenMode' in s) || s.zenMode is bool);
     }
 
     function isValidStringList(arr, maxLen, maxItemLen) {
@@ -104,7 +113,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'username', 'displayName', 'avatarEmblem', 'experienceTier',
           'guildMotto', 'ratings', 'settings', 'completedLessons', 'masteryMap',
-          'unlockedAchievements', 'equippedBadgeId', 'botsDefeated',
+          'unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'stampedCountries',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid) && data.uid == request.auth.uid && data.uid == userId
@@ -115,11 +124,12 @@ service cloud.firestore {
         && data.guildMotto is string && data.guildMotto.size() <= 140
         && isValidRatings(data.ratings)
         && isValidSettings(data.settings)
-        && isValidStringList(data.completedLessons, 60, 64)
-        && data.masteryMap is map && data.masteryMap.keys().size() <= 100
-        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 80, 64))
+        && isValidStringList(data.completedLessons, 100, 64)
+        && data.masteryMap is map && data.masteryMap.keys().size() <= 180
+        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 120, 64))
         && (!('equippedBadgeId' in data) || data.equippedBadgeId == null || (data.equippedBadgeId is string && data.equippedBadgeId.size() <= 64))
-        && (!('botsDefeated' in data) || isValidStringList(data.botsDefeated, 150, 64))
+        && (!('botsDefeated' in data) || isValidStringList(data.botsDefeated, 350, 64))
+        && (!('stampedCountries' in data) || isValidStringList(data.stampedCountries, 160, 4))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -225,7 +235,7 @@ service cloud.firestore {
         && data.puzzle is int && data.puzzle >= 100 && data.puzzle <= 4500
         && data.wins is int && data.wins >= 0 && data.wins <= 1000000
         && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 100000
-        && data.achievementCount is int && data.achievementCount >= 0 && data.achievementCount <= 80
+        && data.achievementCount is int && data.achievementCount >= 0 && data.achievementCount <= 120
         && data.updatedAt is timestamp;
     }
 
@@ -281,8 +291,9 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly(['ratings', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['completedLessons', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['masteryMap', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'ratings', 'completedLessons', 'masteryMap', 'unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'stampedCountries', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'ratings', 'completedLessons', 'masteryMap', 'unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'stampedCountries', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'avatarEmblem', 'experienceTier', 'guildMotto', 'settings', 'ratings', 'completedLessons', 'masteryMap', 'unlockedAchievements', 'equippedBadgeId', 'botsDefeated', 'stampedCountries', 'updatedAt'])
         );
 
       // Isolated PII subcollection
@@ -338,6 +349,17 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId);
 
+        allow update: if isValidId(userId)
+          && isValidId(botId)
+          && isOwner(userId)
+          && isValidCustomBot(incoming(), userId, botId)
+          && incoming().uid == existing().uid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elo', 'tier', 'avatar', 'tagline', 'personality', 'trashTalk', 'updatedAt'])
+          && hasValidParentUser(userId);
+
         allow delete: if isValidId(userId) && isValidId(botId) && isOwner(userId) && hasValidParentUser(userId);
       }
 
@@ -352,6 +374,17 @@ service cloud.firestore {
           && isValidCustomLine(incoming(), userId, lineId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(lineId)
+          && isOwner(userId)
+          && isValidCustomLine(incoming(), userId, lineId)
+          && incoming().uid == existing().uid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'eco', 'side', 'style', 'description', 'moves', 'updatedAt'])
           && hasValidParentUser(userId);
 
         allow delete: if isValidId(userId) && isValidId(lineId) && isOwner(userId) && hasValidParentUser(userId);

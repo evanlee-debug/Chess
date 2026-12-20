@@ -234,6 +234,9 @@ function sanitizeRatingsInput(raw: unknown, fallback: Record<string, number>): R
 
 function sanitizeSettingsInput(raw: unknown): Record<string, unknown> {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const maxTime = Number(s.analysisMaxTimeMs ?? 2000);
+  const safePlayAs =
+    s.playAs === 'w' || s.playAs === 'b' || s.playAs === 'random' ? s.playAs : 'w';
   return {
     religion: String(s.religion ?? 'secular').slice(0, 24),
     uiTheme: String(s.uiTheme ?? 'eon-gold').slice(0, 32),
@@ -257,6 +260,15 @@ function sanitizeSettingsInput(raw: unknown): Record<string, unknown> {
     hintArrowStyle: String(s.hintArrowStyle ?? 'chesscom-orange').slice(0, 24),
     editFxPreset: String(s.editFxPreset ?? 'off').slice(0, 24),
     voiceAutoPlay: s.voiceAutoPlay !== false,
+    showSuggestionArrows: s.showSuggestionArrows !== false,
+    showThreatArrows: s.showThreatArrows !== false,
+    analysisMaxTimeMs: Number.isFinite(maxTime)
+      ? Math.max(100, Math.min(30000, Math.round(maxTime)))
+      : 2000,
+    playAs: safePlayAs,
+    vibration: s.vibration !== false,
+    emotes: s.emotes !== false,
+    zenMode: Boolean(s.zenMode),
   };
 }
 
@@ -421,6 +433,7 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-sister-sara' ||
     id === 'bot-humpy' ||
     id === 'bot-coach-tania' ||
+    id === 'bot-tania' ||
     id === 'bot-queen-esther' ||
     id === 'bot-deborah' ||
     id === 'bot-ruth' ||
@@ -438,6 +451,7 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-queen-nzinga' ||
     id === 'bot-cleopatra' ||
     id === 'bot-judit-polgar' ||
+    id === 'bot-coach-judit' ||
     id === 'bot-fatima-fihri' ||
     id === 'bot-khadija' ||
     id === 'bot-aisha' ||
@@ -448,7 +462,23 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-wilma-mankiller' ||
     id === 'bot-beruriah' ||
     id === 'bot-hannah-senesh' ||
-    id === 'bot-hua-mulan'
+    id === 'bot-hua-mulan' ||
+    id === 'bot-assaubayeva' ||
+    id === 'bot-hou-yifan' ||
+    id === 'bot-dina-belenkaya' ||
+    id === 'bot-anna-cramling' ||
+    id === 'bot-anna-rudolf' ||
+    id === 'bot-coach-anna' ||
+    id === 'bot-coach-mae' ||
+    id === 'bot-coach-nadia' ||
+    id === 'bot-coach-sloane' ||
+    id === 'bot-blindfold-mae' ||
+    id === 'bot-agatha' ||
+    id === 'bot-pokimane' ||
+    id === 'bot-florence-nightingale' ||
+    id === 'bot-wangari-maathai' ||
+    id === 'bot-aunt-passant' ||
+    id === 'bot-cassie-ling'
   ) {
     return {
       voiceName: 'Kore',
@@ -462,7 +492,8 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-wendy' ||
     id === 'bot-isla' ||
     id === 'bot-elani' ||
-    id === 'bot-frida-kahlo'
+    id === 'bot-frida-kahlo' ||
+    id === 'bot-coach-botez'
   ) {
     return {
       voiceName: 'Zephyr',
@@ -476,32 +507,49 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-pastor-lewis' ||
     id === 'bot-pastor-roy' ||
     id === 'bot-coach-pastor' ||
-    id === 'bot-nelson'
+    id === 'bot-nelson' ||
+    id === 'bot-desmond-tutu'
   ) {
     return {
       voiceName: 'Charon',
       style: 'Warm, jovial older church pastor speaking kindly with comforting richness and friendly humor',
     };
   }
-  if (id === 'bot-elder-joseph' || id === 'bot-sitting-bull' || id === 'bot-chief-seattle') {
+  if (
+    id === 'bot-elder-joseph' ||
+    id === 'bot-sitting-bull' ||
+    id === 'bot-chief-seattle' ||
+    id === 'bot-black-elk' ||
+    id === 'bot-tecumseh' ||
+    id === 'bot-sequoyah'
+  ) {
     return {
       voiceName: 'Charon',
       style: 'Deep, calm, dignified Native American elder speaking slowly with steady reverence',
     };
   }
-  if (id === 'bot-imam-tariq' || id === 'bot-bassem' || id === 'bot-al-suli' || id === 'bot-al-khwarizmi') {
+  if (
+    id === 'bot-imam-tariq' ||
+    id === 'bot-bassem' ||
+    id === 'bot-al-suli' ||
+    id === 'bot-al-khwarizmi' ||
+    id === 'bot-ibn-khaldun' ||
+    id === 'bot-ibn-battuta' ||
+    id === 'bot-omar-khayyam' ||
+    id === 'bot-rumi'
+  ) {
     return {
       voiceName: 'Charon',
       style: 'Courteous, thoughtful scholar speaking calmly with warm hospitality and poised clarity',
     };
   }
-  if (id === 'bot-magnus') {
+  if (id === 'bot-magnus' || id === 'bot-coach-magnus') {
     return {
       voiceName: 'Charon',
       style: 'Cool, relaxed, dryly funny Norwegian chess world champion with effortless calm confidence',
     };
   }
-  if (id === 'bot-eric-rosen') {
+  if (id === 'bot-eric-rosen' || id === 'bot-naroditsky' || id === 'bot-coach-danya') {
     return {
       voiceName: 'Charon',
       style: 'Soft-spoken, calm, polite chess master with a subtle mischievous smile in his voice',
@@ -514,23 +562,46 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-mamedyarov' ||
     id === 'bot-alekhine' ||
     id === 'bot-morphy' ||
-    id === 'bot-arjun'
+    id === 'bot-arjun' ||
+    id === 'bot-saladin' ||
+    id === 'bot-yi-sun-sin' ||
+    id === 'bot-bhagat-singh' ||
+    id === 'bot-guru-gobind-singh'
   ) {
     return {
       voiceName: 'Fenrir',
       style:
         id === 'bot-tal'
           ? 'Poetic, daring, romantic grandmaster magician speaking with sparkling imagination'
-          : 'Intense, passionate chess world champion speaking with fierce focus and command',
+          : 'Intense, passionate strategist speaking with fierce focus and command',
     };
   }
-  if (id === 'bot-archangel-michael' || id === 'bot-moses' || id === 'bot-musa' || id === 'bot-joshua' || id === 'bot-elijah') {
+  if (
+    id === 'bot-archangel-michael' ||
+    id === 'bot-archangel-gabriel' ||
+    id === 'bot-archangel-raphael' ||
+    id === 'bot-seraphim' ||
+    id === 'bot-moses' ||
+    id === 'bot-musa' ||
+    id === 'bot-joshua' ||
+    id === 'bot-elijah' ||
+    id === 'bot-st-george' ||
+    id === 'bot-red-knight'
+  ) {
     return {
       voiceName: 'Fenrir',
       style: 'Noble, resolute, commanding voice speaking clearly with serene strength and conviction',
     };
   }
-  if (id === 'bot-coach-jesus' || id === 'bot-jesus' || id === 'bot-noah' || id === 'bot-nuh' || id === 'bot-buddha') {
+  if (
+    id === 'bot-coach-jesus' ||
+    id === 'bot-jesus' ||
+    id === 'bot-noah' ||
+    id === 'bot-nuh' ||
+    id === 'bot-buddha' ||
+    id === 'bot-thich-nhat-hanh' ||
+    id === 'bot-st-francis'
+  ) {
     return {
       voiceName: 'Charon',
       style: 'Warm, gentle, patient mentor speaking softly with kindness, encouragement, and calm peace',
@@ -545,16 +616,44 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-tagore' ||
     id === 'bot-ibn-sina' ||
     id === 'bot-maimonides' ||
+    id === 'bot-rashi' ||
+    id === 'bot-rabbi-akiva' ||
     id === 'bot-alan-turing' ||
     id === 'bot-king-solomon' ||
     id === 'bot-sulayman' ||
     id === 'bot-king-david' ||
     id === 'bot-dawud' ||
     id === 'bot-frederick-douglass' ||
+    id === 'bot-george-carver' ||
     id === 'bot-einstein' ||
+    id === 'bot-albert-einstein' ||
+    id === 'bot-isaac-newton' ||
+    id === 'bot-nikola-tesla' ||
+    id === 'bot-socrates' ||
+    id === 'bot-aristotle' ||
     id === 'bot-sun-tzu' ||
     id === 'bot-krishna' ||
-    id === 'bot-guru-nanak'
+    id === 'bot-guru-nanak' ||
+    id === 'bot-vivekananda' ||
+    id === 'bot-chanakya' ||
+    id === 'bot-ashoka' ||
+    id === 'bot-king-sejong' ||
+    id === 'bot-zheng-he' ||
+    id === 'bot-jose-rizal' ||
+    id === 'bot-benito-juarez' ||
+    id === 'bot-cesar-chavez' ||
+    id === 'bot-toussaint' ||
+    id === 'bot-mansa-musa' ||
+    id === 'bot-imhotep' ||
+    id === 'bot-st-aquinas' ||
+    id === 'bot-st-augustine' ||
+    id === 'bot-st-patrick' ||
+    id === 'bot-coach-vishy' ||
+    id === 'bot-anand' ||
+    id === 'bot-david-howell' ||
+    id === 'bot-robert-hess' ||
+    id === 'bot-benjamin-bok' ||
+    id === 'bot-coach-ben'
   ) {
     return {
       voiceName: 'Charon',
@@ -567,7 +666,8 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
     id === 'bot-murasaki' ||
     id === 'bot-sor-juana' ||
     id === 'bot-seondeok' ||
-    id === 'bot-marie-curie'
+    id === 'bot-marie-curie' ||
+    id === 'bot-heavenly-chorus'
   ) {
     return {
       voiceName: 'Kore',
@@ -586,14 +686,30 @@ function getBotTtsConfig(bot?: BotTtsRequestBody['bot']): {
       style: 'Inspiring, articulate American grandmaster coach speaking with clear conviction and rhythm',
     };
   }
-  if (id.startsWith('bot-elo-') || id === 'bot-martin' || id === 'bot-mateo') {
+  if (
+    id.startsWith('bot-elo-') ||
+    id === 'bot-martin' ||
+    id === 'bot-mateo' ||
+    id === 'bot-ludwig' ||
+    id === 'bot-xqc' ||
+    id === 'bot-mrbeast' ||
+    id === 'bot-mark-rober' ||
+    id === 'bot-sonicfox' ||
+    id === 'bot-sindarov' ||
+    id === 'bot-chessbrah' ||
+    id === 'bot-musician-logic' ||
+    id === 'bot-musician-aoki'
+  ) {
     return {
       voiceName: 'Puck',
-      style: 'Goofy, cheerful, encouraging beginner chess buddy who laughs at silly blunders and celebrates good moves',
+      style: 'Energetic, cheerful, encouraging chess challenger speaking with lively spark and humor',
     };
   }
+  // Deterministic fallback across all 5 voices based on bot name so bots don't all sound the same
+  const voices: PrebuiltVoiceName[] = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
+  const hash = [...(id || String(bot?.name ?? ''))].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   return {
-    voiceName: 'Charon',
+    voiceName: voices[hash % voices.length],
     style: 'Natural, conversational chess player speaking clearly and warmly',
   };
 }
@@ -983,6 +1099,110 @@ async function startServer() {
       const now = new Date().toISOString();
       const uid = `user_${crypto.randomUUID()}`;
 
+      const seed = (body.cloudSeed && typeof body.cloudSeed === 'object'
+        ? body.cloudSeed
+        : null) as Record<string, unknown> | null;
+
+      const defaultRatings = createCalibratedRatings(startElo);
+      const seededRatings = seed?.ratings
+        ? sanitizeRatingsInput(seed.ratings, defaultRatings)
+        : defaultRatings;
+      const seededLessons = Array.isArray(seed?.completedLessons)
+        ? seed.completedLessons.slice(0, 100).map((s) => String(s).slice(0, 64))
+        : [];
+      const seededMastery =
+        seed?.masteryMap && typeof seed.masteryMap === 'object'
+          ? Object.fromEntries(
+              Object.entries(seed.masteryMap as Record<string, unknown>)
+                .slice(0, 180)
+                .map(([k, v]) => [String(k).slice(0, 64), Math.max(0, Math.min(100, Number(v) || 0))]),
+            )
+          : {};
+      const seededAchievements = Array.isArray(seed?.unlockedAchievements)
+        ? Array.from(new Set(seed.unlockedAchievements.slice(0, 120).map((s) => sanitizeId(s))))
+        : [];
+      const seededBadge =
+        typeof seed?.equippedBadgeId === 'string' && seed.equippedBadgeId.length > 0
+          ? sanitizeId(seed.equippedBadgeId)
+          : null;
+      const seededBots = Array.isArray(seed?.botsDefeated)
+        ? Array.from(new Set(seed.botsDefeated.slice(0, 350).map((s) => sanitizeId(s))))
+        : [];
+      const seededCountries = Array.isArray(seed?.stampedCountries)
+        ? Array.from(
+            new Set(
+              seed.stampedCountries
+                .slice(0, 160)
+                .map((c) => String(c).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4))
+                .filter((c) => c.length === 2),
+            ),
+          )
+        : [];
+      const seededGames = Array.isArray(seed?.games)
+        ? seed.games.slice(0, 30).map((rawG) => {
+            const g = (rawG ?? {}) as Record<string, unknown>;
+            return {
+              id: sanitizeId(g.id),
+              date: String(g.date ?? '').slice(0, 40),
+              mode: String(g.mode ?? '').slice(0, 64),
+              whiteName: String(g.whiteName ?? '').slice(0, 64),
+              blackName: String(g.blackName ?? '').slice(0, 64),
+              whiteElo: String(g.whiteElo ?? '').slice(0, 20),
+              blackElo: String(g.blackElo ?? '').slice(0, 20),
+              playerColor: (g.playerColor === 'b' ? 'b' : 'w') as 'w' | 'b',
+              result: (g.result === '1-0' || g.result === '0-1' ? g.result : '1/2-1/2') as
+                | '1-0'
+                | '0-1'
+                | '1/2-1/2',
+              reason: String(g.reason ?? '').slice(0, 80),
+              pgn: String(g.pgn ?? '').slice(0, 12000),
+              ...(g.startingFen ? {startingFen: String(g.startingFen).slice(0, 128)} : {}),
+              ...(g.variant ? {variant: String(g.variant).slice(0, 32)} : {}),
+            };
+          })
+        : [];
+      const seededCustomBots = Array.isArray(seed?.customBots)
+        ? seed.customBots.slice(0, 30).map((rawB) => {
+            const b = (rawB ?? {}) as Record<string, unknown>;
+            const rawPers = String(b.personality ?? 'positional');
+            const personality =
+              rawPers === 'aggressive' ||
+              rawPers === 'positional' ||
+              rawPers === 'chaotic' ||
+              rawPers === 'engine'
+                ? rawPers
+                : 'positional';
+            return {
+              id: sanitizeId(b.id),
+              name: String(b.name ?? 'Custom Bot').slice(0, 48),
+              elo: b.elo === 'Infinity' ? ('Infinity' as const) : Math.max(1, Number(b.elo) || 1200),
+              tier: 'Custom',
+              avatar: String(b.avatar ?? 'Knight').slice(0, 24),
+              tagline: String(b.tagline ?? '').slice(0, 140),
+              personality,
+              trashTalk: Array.isArray(b.trashTalk)
+                ? b.trashTalk.slice(0, 10).map((t) => String(t).slice(0, 180))
+                : ['Let us play!'],
+              isCustom: true,
+            };
+          })
+        : [];
+      const seededCustomLines = Array.isArray(seed?.customLines)
+        ? seed.customLines.slice(0, 30).map((rawL) => {
+            const l = (rawL ?? {}) as Record<string, unknown>;
+            return {
+              id: sanitizeId(l.id),
+              name: String(l.name ?? 'Custom Line').slice(0, 64),
+              eco: String(l.eco ?? 'C00').slice(0, 12),
+              side: (l.side === 'b' ? 'b' : 'w') as 'w' | 'b',
+              style: (l.style === 'solid' ? 'solid' : 'aggressive') as 'aggressive' | 'solid',
+              description: String(l.description ?? '').slice(0, 240),
+              moves: Array.isArray(l.moves) ? l.moves.slice(0, 30) : [],
+              isCustom: true,
+            };
+          })
+        : [];
+
       const account: StoredAccount = {
         uid,
         username: chosenUsername,
@@ -995,17 +1215,18 @@ async function startServer() {
         experienceTier: derivedTier,
         guildMotto:
           String(body.guildMotto ?? 'Wisdom guards every square.').trim().slice(0, 140),
-        ratings: createCalibratedRatings(startElo),
+        ratings: seededRatings,
         settings: sanitizeSettingsInput(body.settings),
-        completedLessons: [],
-        masteryMap: {},
-        unlockedAchievements: [],
-        equippedBadgeId: null,
-        botsDefeated: [],
-        stampedCountries: [],
-        games: [],
-        customBots: [],
-        customLines: [],
+        completedLessons: seededLessons,
+        masteryMap: seededMastery,
+        unlockedAchievements: seededAchievements,
+        equippedBadgeId:
+          seededBadge && seededAchievements.includes(seededBadge) ? seededBadge : null,
+        botsDefeated: seededBots,
+        stampedCountries: seededCountries,
+        games: seededGames,
+        customBots: seededCustomBots,
+        customLines: seededCustomLines,
         createdAt: now,
         updatedAt: now,
       };
@@ -1223,32 +1444,32 @@ async function startServer() {
     }
     if (Array.isArray(body.completedLessons)) {
       account.completedLessons = body.completedLessons
-        .slice(0, 60)
+        .slice(0, 100)
         .map((s) => String(s).slice(0, 64));
     }
     if (body.masteryMap && typeof body.masteryMap === 'object') {
       const entries = Object.entries(body.masteryMap as Record<string, unknown>)
-        .slice(0, 100)
+        .slice(0, 180)
         .map(([k, v]) => [String(k).slice(0, 64), Math.max(0, Math.min(100, Number(v) || 0))]);
       account.masteryMap = Object.fromEntries(entries);
     }
     if (Array.isArray(body.unlockedAchievements)) {
       const existing = Array.isArray(account.unlockedAchievements) ? account.unlockedAchievements : [];
-      const incoming = body.unlockedAchievements.slice(0, 80).map((s) => sanitizeId(s));
-      account.unlockedAchievements = Array.from(new Set([...existing, ...incoming])).slice(0, 80);
+      const incoming = body.unlockedAchievements.slice(0, 120).map((s) => sanitizeId(s));
+      account.unlockedAchievements = Array.from(new Set([...existing, ...incoming])).slice(0, 120);
     }
     if (Array.isArray(body.botsDefeated)) {
       const existingBots = Array.isArray(account.botsDefeated) ? account.botsDefeated : [];
-      const incomingBots = body.botsDefeated.slice(0, 150).map((s) => sanitizeId(s));
-      account.botsDefeated = Array.from(new Set([...existingBots, ...incomingBots])).slice(0, 150);
+      const incomingBots = body.botsDefeated.slice(0, 350).map((s) => sanitizeId(s));
+      account.botsDefeated = Array.from(new Set([...existingBots, ...incomingBots])).slice(0, 350);
     }
     if (Array.isArray(body.stampedCountries)) {
       const existingCountries = Array.isArray(account.stampedCountries) ? account.stampedCountries : [];
       const incomingCountries = body.stampedCountries
-        .slice(0, 120)
+        .slice(0, 160)
         .map((c) => String(c).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4))
         .filter((c) => c.length === 2);
-      account.stampedCountries = Array.from(new Set([...existingCountries, ...incomingCountries])).slice(0, 120);
+      account.stampedCountries = Array.from(new Set([...existingCountries, ...incomingCountries])).slice(0, 160);
     }
     if (body.equippedBadgeId !== undefined) {
       if (body.equippedBadgeId === null || body.equippedBadgeId === '') {
@@ -1644,50 +1865,46 @@ async function startServer() {
       });
 
     try {
-      const response = await client.models.generateContent({
+      const interaction = await client.interactions.create({
         model: TTS_MODEL_NAME,
-        contents: [
+        input: [
           {
-            role: 'user',
-            parts: [
+            type: 'text',
+            text,
+            annotations: [
               {
-                text,
-                speechMetadata: {
-                  style,
-                },
+                type: 'speech_metadata',
+                style,
               },
             ],
           },
         ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {voiceName},
+        response_format: {type: 'audio'},
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-US',
+              voice: voiceName,
             },
-          },
+          ],
         },
+        store: false,
       });
 
-      const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      const base64Audio = inlineData?.data;
+      const base64Audio = interaction.output_audio?.data;
       if (!base64Audio) {
         res.json({fallback: 'browser', reason: 'empty_audio'});
         return;
       }
 
-      const rawMime = String(inlineData?.mimeType || '');
-      const rateMatch = rawMime.match(/rate=(\d+)/i);
-      const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
-      const isAlreadyPlayable =
-        rawMime.startsWith('audio/wav') ||
-        rawMime.startsWith('audio/mpeg') ||
-        rawMime.startsWith('audio/ogg');
-
-      const finalAudioBase64 = isAlreadyPlayable
+      const rawMime = String(interaction.output_audio?.mime_type || 'audio/wav');
+      const finalAudioBase64 = rawMime.startsWith('audio/wav') || rawMime.startsWith('audio/mpeg') || rawMime.startsWith('audio/ogg')
         ? base64Audio
-        : wrapPcmAsWav(base64Audio, sampleRate);
-      const finalMimeType = isAlreadyPlayable ? rawMime.split(';')[0] : 'audio/wav';
+        : wrapPcmAsWav(base64Audio, 24000);
+      const finalMimeType =
+        rawMime.startsWith('audio/wav') || rawMime.startsWith('audio/mpeg') || rawMime.startsWith('audio/ogg')
+          ? rawMime.split(';')[0]
+          : 'audio/wav';
 
       const payload = {audioBase64: finalAudioBase64, mimeType: finalMimeType};
       if (ttsCache.size >= MAX_SERVER_TTS_CACHE) {
@@ -1703,7 +1920,7 @@ async function startServer() {
         message.includes('RESOURCE_EXHAUSTED') ||
         message.includes('quota')
       ) {
-        ttsQuotaCooldownUntil = Date.now() + 15 * 60 * 1000;
+        ttsQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
         res.json({fallback: 'browser', reason: 'quota_exhausted'});
         return;
       }
