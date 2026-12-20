@@ -2002,9 +2002,22 @@ async function startServer() {
   // =========================================================================
   // Free Public-Domain Books Reader Proxy (Direct Project Gutenberg + OPDS)
   // =========================================================================
-  const BOOK_PAGE_SIZE = 2400;
-  const MAX_BOOK_TEXT_CHARS = 320_000;
-  const bookTextCache = new Map<number, {title: string; author: string; text: string; sourceUrl: string}>();
+  const BOOK_PAGE_SIZE = 2200;
+  const MAX_BOOK_TEXT_CHARS = 6_500_000;
+  const MAX_CACHE_TOTAL_CHARS = 45_000_000;
+  const MAX_CACHED_BOOKS = 24;
+
+  interface CachedBook {
+    title: string;
+    author: string;
+    pages: string[];
+    toc: Array<{title: string; page: number}>;
+    sourceUrl: string;
+    charLength: number;
+  }
+
+  const bookTextCache = new Map<number, CachedBook>();
+  let cachedBooksTotalChars = 0;
 
   function decodeXmlEntities(raw: string): string {
     return raw
@@ -2016,7 +2029,7 @@ async function startServer() {
   }
 
   function extractGutenbergHeader(raw: string, fallbackId: number): {title: string; author: string} {
-    const header = raw.slice(0, 6000);
+    const header = raw.slice(0, 8000);
     const titleMatch = header.match(/^Title:\s*(.+)$/im);
     const authorMatch = header.match(/^Author:\s*(.+)$/im);
     return {
@@ -2026,7 +2039,7 @@ async function startServer() {
   }
 
   function cleanGutenbergText(raw: string): string {
-    let text = raw.replace(/\r\n/g, '\n');
+    let text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const startMarker = text.search(/\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK/i);
     if (startMarker !== -1) {
       const afterStart = text.indexOf('\n', startMarker);
@@ -2038,7 +2051,146 @@ async function startServer() {
     if (endMarker !== -1) {
       text = text.slice(0, endMarker);
     }
-    return text.trim().slice(0, MAX_BOOK_TEXT_CHARS);
+    // Trim excessive blank runs while preserving paragraph separation
+    text = text.replace(/\n{4,}/g, '\n\n\n').trim();
+    return text.slice(0, MAX_BOOK_TEXT_CHARS);
+  }
+
+  function unwrapParagraphs(chunk: string): string {
+    // Split on blank lines, keeping headings/short lines/verse lines crisp while unwrapping 72-col prose
+    const blocks = chunk.split(/\n{2,}/);
+    const formatted = blocks.map((rawBlock) => {
+      const lines = rawBlock.split('\n').map((l) => l.replace(/\s+$/, ''));
+      if (lines.length <= 1) return lines.join('');
+
+      const nonEmpty = lines.filter((l) => l.trim().length > 0);
+      if (nonEmpty.length === 0) return '';
+
+      // Detect contents tables, poetry, or heavily indented blocks — preserve line breaks
+      const avgLen = nonEmpty.reduce((s, l) => s + l.trim().length, 0) / nonEmpty.length;
+      const startsWithVerseOrList = nonEmpty.filter((l) =>
+        /^\s*(\d+:\d+|\d+\.\s+|[-*•]|\[|[IVXLC]+\.\s+)/.test(l),
+      ).length;
+      const indentedCount = nonEmpty.filter((l) => /^\s{3,}/.test(l)).length;
+      if (avgLen < 42 || startsWithVerseOrList >= 2 || indentedCount >= Math.ceil(nonEmpty.length * 0.6)) {
+        return nonEmpty.map((l) => l.trimStart()).join('\n');
+      }
+
+      // Unwrap soft-wrapped prose lines cleanly into flowing paragraphs
+      let out = '';
+      for (let i = 0; i < nonEmpty.length; i += 1) {
+        const line = nonEmpty[i].trim();
+        if (!line) continue;
+        if (!out) {
+          out = line;
+        } else if (/^(\d+:\d+\s+)/.test(line)) {
+          // New Bible verse number starts on a new line
+          out += `\n${line}`;
+        } else if (out.endsWith('-') && /^[a-z]/.test(line)) {
+          out = out.slice(0, -1) + line;
+        } else {
+          out += ` ${line}`;
+        }
+      }
+      return out;
+    });
+    return formatted.filter(Boolean).join('\n\n');
+  }
+
+  function paginateCleanText(text: string): {pages: string[]; toc: Array<{title: string; page: number}>} {
+    const pages: string[] = [];
+    const toc: Array<{title: string; page: number}> = [];
+    const seenToc = new Set<string>();
+
+    const headingRegex =
+      /^(?:CHAPTER\s+[IVXLCDM\d]+[^\n]{0,55}|BOOK\s+(?:OF\s+|THE\s+)?[A-Z0-9][^\n]{0,55}|The (?:First|Second|Third|Fourth|Fifth) Book of Moses[^\n]{0,40}|The (?:Gospel|Book|Acts|Epistle) [A-Z][^\n]{0,55}|The Book of Psalms|The Proverbs|SURAH\s+[IVXLCDM\d]+[^\n]{0,55}|SURA\s+[IVXLCDM\d]+[^\n]{0,55}|CANTO\s+[IVXLCDM\d]+[^\n]{0,40}|PART\s+[IVXLCDM\d]+[^\n]{0,45}|ACT\s+[IVXLCDM\d]+[^\n]{0,40}|[IVXLC]+\.\s+[A-Z][^\n]{2,50})$/;
+
+    const pushToc = (rawHeading: string, pageNum: number) => {
+      const clean = rawHeading.replace(/\s+/g, ' ').trim().slice(0, 64);
+      if (!clean || clean.length < 4 || seenToc.has(clean.toLowerCase())) return;
+      if (toc.length >= 160) return;
+      seenToc.add(clean.toLowerCase());
+      toc.push({title: clean, page: pageNum});
+    };
+
+    let current = '';
+    const blocks = text.split(/\n{2,}/);
+
+    for (let i = 0; i < blocks.length; i += 1) {
+      const raw = blocks[i].trim();
+      if (!raw) continue;
+      // Skip pure Gutenberg illustration placeholders
+      if (/^\[illustration[^\]]*\]$/i.test(raw)) continue;
+
+      const formatted = unwrapParagraphs(raw);
+      if (!formatted) continue;
+
+      const firstLine = formatted.split('\n')[0].trim();
+      const isMajorHeading =
+        firstLine.length <= 72 &&
+        (headingRegex.test(firstLine) ||
+          /^(The Old Testament|The New Testament|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|Samuel|Kings|Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|Corinthians|Galatians|Ephesians|Philippians|Colossians|Thessalonians|Timothy|Titus|Philemon|Hebrews|James|Peter|Jude|Revelation)$/i.test(
+            firstLine,
+          ));
+
+      // Split any single giant block (> BOOK_PAGE_SIZE * 1.4) cleanly at sentence/space boundaries
+      if (formatted.length > BOOK_PAGE_SIZE * 1.4) {
+        if (current) {
+          pages.push(current);
+          current = '';
+        }
+        let cursor = 0;
+        while (cursor < formatted.length) {
+          const endTarget = cursor + BOOK_PAGE_SIZE;
+          if (endTarget >= formatted.length) {
+            current = formatted.slice(cursor).trim();
+            break;
+          }
+          let splitAt = formatted.lastIndexOf('\n', endTarget);
+          if (splitAt <= cursor + BOOK_PAGE_SIZE * 0.4) {
+            splitAt = formatted.lastIndexOf('. ', endTarget);
+            if (splitAt > cursor + BOOK_PAGE_SIZE * 0.4) splitAt += 1;
+          }
+          if (splitAt <= cursor + BOOK_PAGE_SIZE * 0.4) {
+            splitAt = formatted.lastIndexOf(' ', endTarget);
+          }
+          if (splitAt <= cursor) splitAt = endTarget;
+          const piece = formatted.slice(cursor, splitAt).trim();
+          if (piece) {
+            if (cursor === 0 && isMajorHeading) {
+              pushToc(firstLine, pages.length + 1);
+            }
+            pages.push(piece);
+          }
+          cursor = splitAt;
+          while (cursor < formatted.length && /\s/.test(formatted[cursor])) cursor += 1;
+        }
+        continue;
+      }
+
+      if (current && current.length + formatted.length + 2 > BOOK_PAGE_SIZE) {
+        pages.push(current);
+        current = '';
+      }
+
+      // Start major headings near top of a fresh page if current page is already substantial
+      if (isMajorHeading && current.length > BOOK_PAGE_SIZE * 0.55) {
+        pages.push(current);
+        current = '';
+      }
+
+      if (isMajorHeading && pages.length >= 1) {
+        pushToc(firstLine, pages.length + 1);
+      } else if (isMajorHeading && pages.length === 0 && !current) {
+        pushToc(firstLine, 1);
+      }
+
+      current = current ? `${current}\n\n${formatted}` : formatted;
+    }
+
+    if (current) pages.push(current);
+    if (pages.length === 0) pages.push(text.slice(0, BOOK_PAGE_SIZE));
+    return {pages, toc};
   }
 
   function parseGutenbergOpdsBooks(xml: string): Array<{
@@ -2078,7 +2230,7 @@ async function startServer() {
         downloadCount: 0,
         hasText: true,
       });
-      if (books.length >= 18) break;
+      if (books.length >= 24) break;
     }
     return books;
   }
@@ -2094,7 +2246,7 @@ async function startServer() {
       const opdsUrl = `https://www.gutenberg.org/ebooks/search.opds/?query=${encodeURIComponent(q)}`;
       const upstream = await fetch(opdsUrl, {
         headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(10000),
       });
       if (!upstream.ok) {
         res.status(502).json({error: 'Unable to reach Project Gutenberg search right now.'});
@@ -2156,13 +2308,20 @@ async function startServer() {
   app.get('/api/books/read', async (req: Request, res: Response) => {
     const bookId = Number(req.query.id);
     const pageReq = Number(req.query.page ?? 1);
+    const countReq = Number(req.query.count ?? 1);
+    const includeToc = req.query.toc === '1';
+
     if (!Number.isInteger(bookId) || bookId <= 0 || bookId >= 10_000_000) {
       res.status(400).json({error: 'Invalid public-domain book ID.'});
       return;
     }
 
     let cached = bookTextCache.get(bookId);
-    if (!cached) {
+    if (cached) {
+      // Refresh LRU position
+      bookTextCache.delete(bookId);
+      bookTextCache.set(bookId, cached);
+    } else {
       const directCandidates = [
         `https://www.gutenberg.org/cache/epub/${bookId}/pg${bookId}.txt`,
         `https://www.gutenberg.org/files/${bookId}/${bookId}-0.txt`,
@@ -2178,7 +2337,7 @@ async function startServer() {
         try {
           const textRes = await fetch(candidateUrl, {
             headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(15000),
           });
           if (textRes.ok) {
             const rawText = await textRes.text();
@@ -2199,31 +2358,50 @@ async function startServer() {
         return;
       }
 
+      const {pages, toc} = paginateCleanText(loadedText);
+      const charLength = loadedText.length;
       cached = {
         title: meta.title,
         author: meta.author,
-        text: loadedText,
+        pages,
+        toc,
         sourceUrl,
+        charLength,
       };
-      if (bookTextCache.size >= 30) {
-        const oldest = bookTextCache.keys().next().value;
-        if (oldest !== undefined) bookTextCache.delete(oldest);
+
+      while (
+        bookTextCache.size >= MAX_CACHED_BOOKS ||
+        (cachedBooksTotalChars + charLength > MAX_CACHE_TOTAL_CHARS && bookTextCache.size > 0)
+      ) {
+        const oldestKey = bookTextCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldestVal = bookTextCache.get(oldestKey);
+        if (oldestVal) cachedBooksTotalChars = Math.max(0, cachedBooksTotalChars - oldestVal.charLength);
+        bookTextCache.delete(oldestKey);
       }
       bookTextCache.set(bookId, cached);
+      cachedBooksTotalChars += charLength;
     }
 
-    const totalPages = Math.max(1, Math.ceil(cached.text.length / BOOK_PAGE_SIZE));
+    const totalPages = Math.max(1, cached.pages.length);
     const page = Math.max(1, Math.min(totalPages, Number.isFinite(pageReq) ? Math.floor(pageReq) : 1));
-    const start = (page - 1) * BOOK_PAGE_SIZE;
-    const excerpt = cached.text.slice(start, start + BOOK_PAGE_SIZE);
+    const count = Math.max(1, Math.min(6, Number.isFinite(countReq) ? Math.floor(countReq) : 1));
+    const endPage = Math.min(totalPages, page + count - 1);
+    const batch = cached.pages.slice(page - 1, endPage).map((text, idx) => ({
+      page: page + idx,
+      text,
+    }));
 
     res.json({
       id: bookId,
       title: cached.title,
       author: cached.author,
       page,
+      endPage,
       totalPages,
-      text: excerpt,
+      text: batch[0]?.text ?? '',
+      pages: batch,
+      ...(includeToc ? {toc: cached.toc} : {}),
       sourceUrl: cached.sourceUrl,
     });
   });

@@ -1,21 +1,14 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   Library,
-  Loader2,
-  Minus,
-  Plus,
-  RotateCw,
   Search,
   Shuffle,
   Sparkles,
-  X,
 } from 'lucide-react';
 import {
   FREE_KINDLE_AND_GOOGLE_LINKS,
@@ -24,6 +17,11 @@ import {
   SCRIPTURE_PASSAGES_BY_RELIGION,
   type FreeLibraryBook,
 } from '../../catalog/readingLibrary';
+import {
+  BookReaderModal,
+  type BookReaderTarget,
+  type ReaderPrefs,
+} from '../BookReaderModal';
 import type {ChessSettings, ReligionId} from '../../types/chess';
 import {notifyApp} from '../../utils/appNotify';
 import {getReligionBrand, RELIGION_OPTIONS} from '../../utils/religionBrand';
@@ -37,19 +35,6 @@ interface GutendexSearchBook {
   hasText: boolean;
 }
 
-interface ActiveReaderState {
-  gutenbergId: number;
-  title: string;
-  author: string;
-  page: number;
-  totalPages: number;
-  text: string;
-  sourceUrl: string;
-  loading: boolean;
-  error: string | null;
-  fallbackExcerpt?: string;
-}
-
 interface ReadingProgressEntry {
   gutenbergId: number;
   title: string;
@@ -59,11 +44,9 @@ interface ReadingProgressEntry {
   updatedAt: number;
 }
 
-type ReaderPaperTheme = 'dark' | 'sepia' | 'light';
-
 const STORAGE_BOOKMARKS_KEY = 'chesseon_reader_progress_v1';
 const STORAGE_SAVED_KEY = 'chesseon_reader_saved_v1';
-const STORAGE_PREFS_KEY = 'chesseon_reader_prefs_v1';
+const STORAGE_PREFS_KEY = 'chesseon_reader_prefs_v2';
 
 interface ReadingModuleProps {
   settings: ChessSettings;
@@ -74,11 +57,71 @@ interface ReadingModuleProps {
 const GENRE_FILTERS: Array<'All' | 'Saved' | FreeLibraryBook['genre']> = [
   'All',
   'Saved',
+  'Bible & Scriptures',
+  'World Religions',
   'Thriller & Mystery',
   'Horror & Suspense',
   'Adventure & Sci-Fi',
   'Philosophy & Chess',
 ];
+
+const QUICK_SACRED_SHELF: Record<
+  ReligionId,
+  Array<{gutenbergId: number; label: string; short: string}>
+> = {
+  christian: [
+    {gutenbergId: 10, label: 'Holy Bible (KJV)', short: 'All 66 books'},
+    {gutenbergId: 8294, label: 'World English Bible', short: 'Modern English'},
+    {gutenbergId: 8246, label: 'Book of Psalms', short: '150 Psalms'},
+    {gutenbergId: 8247, label: 'Book of Proverbs', short: '31 chapters'},
+    {gutenbergId: 8270, label: 'Gospel of John', short: 'Full Gospel'},
+    {gutenbergId: 8267, label: 'Gospel of Matthew', short: 'Full Gospel'},
+  ],
+  islam: [
+    {gutenbergId: 2800, label: 'The Quran (Rodwell)', short: '114 Surahs'},
+    {gutenbergId: 7440, label: 'The Quran (Palmer)', short: 'Classic order'},
+    {gutenbergId: 10, label: 'Bible (KJV)', short: 'Full text'},
+    {gutenbergId: 2680, label: 'Meditations', short: 'Philosophy'},
+  ],
+  judaism: [
+    {gutenbergId: 14368, label: 'Talmud & Midrashim', short: 'Hebraic Literature'},
+    {gutenbergId: 8001, label: 'Genesis (Torah)', short: 'Full book'},
+    {gutenbergId: 8246, label: 'Book of Psalms', short: '150 Psalms'},
+    {gutenbergId: 77935, label: 'Book of Enoch', short: 'Full text'},
+  ],
+  buddhism: [
+    {gutenbergId: 2017, label: 'The Dhammapada', short: 'Full verses'},
+    {gutenbergId: 216, label: 'Tao Te Ching', short: '81 chapters'},
+    {gutenbergId: 3330, label: 'Analects of Confucius', short: 'Full text'},
+    {gutenbergId: 3283, label: 'The Upanishads', short: 'Classic'},
+  ],
+  hinduism: [
+    {gutenbergId: 2388, label: 'Bhagavad Gita', short: 'Full poem'},
+    {gutenbergId: 3283, label: 'The Upanishads', short: 'Full text'},
+    {gutenbergId: 2017, label: 'The Dhammapada', short: 'Full verses'},
+    {gutenbergId: 216, label: 'Tao Te Ching', short: '81 chapters'},
+  ],
+  sikhism: [
+    {gutenbergId: 2388, label: 'Bhagavad Gita', short: 'Full poem'},
+    {gutenbergId: 2800, label: 'The Quran', short: '114 Surahs'},
+    {gutenbergId: 10, label: 'Holy Bible (KJV)', short: 'All 66 books'},
+    {gutenbergId: 2017, label: 'The Dhammapada', short: 'Full verses'},
+  ],
+  indigenous: [
+    {gutenbergId: 216, label: 'Tao Te Ching', short: 'Balance & harmony'},
+    {gutenbergId: 2680, label: 'Meditations', short: 'Reflection'},
+    {gutenbergId: 10, label: 'Holy Bible (KJV)', short: 'All 66 books'},
+    {gutenbergId: 2017, label: 'The Dhammapada', short: 'Full verses'},
+  ],
+  secular: [
+    {gutenbergId: 10, label: 'Holy Bible (KJV)', short: 'All 66 books'},
+    {gutenbergId: 2800, label: 'The Quran', short: '114 Surahs'},
+    {gutenbergId: 2017, label: 'The Dhammapada', short: 'Full verses'},
+    {gutenbergId: 2388, label: 'Bhagavad Gita', short: 'Full poem'},
+    {gutenbergId: 216, label: 'Tao Te Ching', short: '81 chapters'},
+    {gutenbergId: 2680, label: 'Meditations', short: 'Marcus Aurelius'},
+  ],
+};
 
 function getDailySeedIndex(length: number): number {
   if (length <= 1) return 0;
@@ -99,6 +142,14 @@ function loadJsonStorage<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+
+const DEFAULT_READER_PREFS: ReaderPrefs = {
+  fontSize: 17,
+  paper: 'sepia',
+  mode: 'page',
+  fontFamily: 'serif',
+  lineHeight: 1.8,
+};
 
 export function ReadingModule({
   settings,
@@ -126,8 +177,7 @@ export function ReadingModule({
   const [searchResults, setSearchResults] = useState<GutendexSearchBook[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [reader, setReader] = useState<ActiveReaderState | null>(null);
-  const [pageJumpInput, setPageJumpInput] = useState('1');
+  const [activeBook, setActiveBook] = useState<BookReaderTarget | null>(null);
 
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgressEntry>>(() =>
     loadJsonStorage<Record<string, ReadingProgressEntry>>(STORAGE_BOOKMARKS_KEY, {}),
@@ -135,15 +185,10 @@ export function ReadingModule({
   const [savedIds, setSavedIds] = useState<number[]>(() =>
     loadJsonStorage<number[]>(STORAGE_SAVED_KEY, []),
   );
-  const [readerPrefs, setReaderPrefs] = useState<{fontSize: number; paper: ReaderPaperTheme}>(() =>
-    loadJsonStorage<{fontSize: number; paper: ReaderPaperTheme}>(STORAGE_PREFS_KEY, {
-      fontSize: 16,
-      paper: 'dark',
-    }),
-  );
-
-  const readerScrollRef = useRef<HTMLDivElement | null>(null);
-  const activeRequestIdRef = useRef(0);
+  const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(() => ({
+    ...DEFAULT_READER_PREFS,
+    ...loadJsonStorage<Partial<ReaderPrefs>>(STORAGE_PREFS_KEY, {}),
+  }));
 
   useEffect(() => {
     try {
@@ -191,12 +236,12 @@ export function ReadingModule({
 
   const sectionHeading =
     activeReligion === 'christian'
-      ? 'Daily Bible Reading & Free Books'
+      ? 'Bible, Religious Texts & Free Books'
       : activeReligion === 'islam'
-        ? 'Daily Quran Study & Free Books'
+        ? 'Quran, World Scriptures & Free Books'
         : activeReligion === 'secular'
-          ? 'Daily Reading & Free Public-Domain Books'
-          : `${brand.appName} Study & Free Books`;
+          ? 'World Scriptures, Bible & Free Books'
+          : `${brand.appName} Scriptures & Free Books`;
 
   const shuffleDaily = () => {
     setDailyOffset((prev) => prev + 1);
@@ -212,7 +257,7 @@ export function ReadingModule({
     });
   };
 
-  const toggleSavedBook = (gutenbergId: number) => {
+  const toggleSavedBook = useCallback((gutenbergId: number) => {
     setSavedIds((prev) => {
       const removing = prev.includes(gutenbergId);
       notifyApp({
@@ -226,152 +271,51 @@ export function ReadingModule({
         ? prev.filter((id) => id !== gutenbergId)
         : [gutenbergId, ...prev].slice(0, 50);
     });
-  };
+  }, []);
 
-  const openBookReader = async (
-    gutenbergId: number,
-    title: string,
-    author: string,
-    page?: number,
-    fallbackExcerpt?: string,
-  ) => {
-    const savedPage = progressMap[String(gutenbergId)]?.page ?? 1;
-    const targetPage = Math.max(1, page ?? savedPage);
-    const reqId = ++activeRequestIdRef.current;
-
-    setPageJumpInput(String(targetPage));
-    setReader({
-      gutenbergId,
-      title,
-      author,
-      page: targetPage,
-      totalPages: Math.max(1, progressMap[String(gutenbergId)]?.totalPages ?? 1),
-      text: fallbackExcerpt ?? '',
-      sourceUrl: `https://www.gutenberg.org/ebooks/${gutenbergId}`,
-      loading: true,
-      error: null,
-      fallbackExcerpt,
-    });
-
-    try {
-      const res = await fetch(
-        `/api/books/read?id=${encodeURIComponent(gutenbergId)}&page=${encodeURIComponent(targetPage)}`,
-      );
-      const data = (await res.json()) as {
-        title?: string;
-        author?: string;
-        page?: number;
-        totalPages?: number;
-        text?: string;
-        sourceUrl?: string;
-        error?: string;
-      };
-      if (reqId !== activeRequestIdRef.current) return;
-
-      if (!res.ok || !data.text) {
-        setReader((prev) =>
-          prev
-            ? {
-                ...prev,
-                loading: false,
-                text: fallbackExcerpt ?? prev.text,
-                error: data.error ?? 'Full edition temporarily unavailable. Try Retry or open on Project Gutenberg.',
-              }
-            : null,
-        );
-        return;
-      }
-
-      const resolvedPage = data.page ?? targetPage;
-      const resolvedTotal = data.totalPages ?? 1;
-      const resolvedTitle = data.title ?? title;
-      const resolvedAuthor = data.author ?? author;
-
-      setPageJumpInput(String(resolvedPage));
-      setReader({
+  const openBook = useCallback(
+    (
+      gutenbergId: number,
+      title: string,
+      author: string,
+      page?: number,
+      fallbackExcerpt?: string,
+    ) => {
+      const savedPage = progressMap[String(gutenbergId)]?.page ?? 1;
+      setActiveBook({
         gutenbergId,
-        title: resolvedTitle,
-        author: resolvedAuthor,
-        page: resolvedPage,
-        totalPages: resolvedTotal,
-        text: data.text,
-        sourceUrl: data.sourceUrl ?? `https://www.gutenberg.org/ebooks/${gutenbergId}`,
-        loading: false,
-        error: null,
+        title,
+        author,
+        initialPage: Math.max(1, page ?? savedPage),
         fallbackExcerpt,
       });
+      onReadDaily?.();
+    },
+    [onReadDaily, progressMap],
+  );
 
+  const handleProgress = useCallback(
+    (entry: {
+      gutenbergId: number;
+      title: string;
+      author: string;
+      page: number;
+      totalPages: number;
+    }) => {
       setProgressMap((prev) => ({
         ...prev,
-        [String(gutenbergId)]: {
-          gutenbergId,
-          title: resolvedTitle,
-          author: resolvedAuthor,
-          page: resolvedPage,
-          totalPages: resolvedTotal,
+        [String(entry.gutenbergId)]: {
+          ...entry,
           updatedAt: Date.now(),
         },
       }));
+    },
+    [],
+  );
 
-      if (readerScrollRef.current) {
-        readerScrollRef.current.scrollTop = 0;
-      }
-      onReadDaily?.();
-    } catch {
-      if (reqId !== activeRequestIdRef.current) return;
-      setReader((prev) =>
-        prev
-          ? {
-              ...prev,
-              loading: false,
-              text: fallbackExcerpt ?? prev.text,
-              error: 'Connection interrupted while loading this book. Tap Retry or open it on Project Gutenberg.',
-            }
-          : null,
-      );
-    }
-  };
-
-  // Keyboard shortcuts while reader modal is open
-  useEffect(() => {
-    if (!reader) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-      if (e.key === 'Escape') {
-        setReader(null);
-      } else if (e.key === 'ArrowLeft' && !reader.loading && reader.page > 1) {
-        void openBookReader(
-          reader.gutenbergId,
-          reader.title,
-          reader.author,
-          reader.page - 1,
-          reader.fallbackExcerpt,
-        );
-      } else if (e.key === 'ArrowRight' && !reader.loading && reader.page < reader.totalPages) {
-        void openBookReader(
-          reader.gutenbergId,
-          reader.title,
-          reader.author,
-          reader.page + 1,
-          reader.fallbackExcerpt,
-        );
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
-  // Lock page scroll while full-screen reader modal is open
-  useEffect(() => {
-    if (!reader) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [reader]);
+  const handleUpdatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
+    setReaderPrefs((prev) => ({...prev, ...patch}));
+  }, []);
 
   const handleSearchCatalog = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -387,7 +331,8 @@ export function ReadingModule({
       (b) =>
         b.title.toLowerCase().includes(qLower) ||
         b.author.toLowerCase().includes(qLower) ||
-        b.genre.toLowerCase().includes(qLower),
+        b.genre.toLowerCase().includes(qLower) ||
+        b.description.toLowerCase().includes(qLower),
     ).map((b) => ({
       id: b.gutenbergId,
       title: b.title,
@@ -433,28 +378,7 @@ export function ReadingModule({
     }
   };
 
-  const handlePageJump = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reader) return;
-    const parsed = Math.max(1, Math.min(reader.totalPages, Math.floor(Number(pageJumpInput) || 1)));
-    void openBookReader(
-      reader.gutenbergId,
-      reader.title,
-      reader.author,
-      parsed,
-      reader.fallbackExcerpt,
-    );
-  };
-
-  const paperStyles: Record<ReaderPaperTheme, string> = {
-    dark: 'bg-[#0D1117] text-[#E6EDF3] border-[#242B35]',
-    sepia: 'bg-[#F6EFE0] text-[#2D2418] border-[#D8C9A8]',
-    light: 'bg-[#FFFFFF] text-[#111827] border-[#D1D5DB]',
-  };
-
-  const readerPercent = reader
-    ? Math.round((reader.page / Math.max(1, reader.totalPages)) * 100)
-    : 0;
+  const quickSacredBooks = QUICK_SACRED_SHELF[activeReligion] ?? QUICK_SACRED_SHELF.christian;
 
   return (
     <div className="space-y-6">
@@ -468,7 +392,7 @@ export function ReadingModule({
             </h1>
           </div>
           <p className="text-xs text-[#8B949E]">
-            Adapts automatically to your worldview ({brand.appName}) plus thousands of free thrillers, horror, sci-fi, classics, and chess books.
+            Read the full Bible, Quran, Dhammapada, Bhagavad Gita, Torah/Talmud literature & classics with tap, swipe, or continuous scroll page turning.
           </p>
         </div>
 
@@ -512,9 +436,7 @@ export function ReadingModule({
                 <button
                   key={entry.gutenbergId}
                   type="button"
-                  onClick={() =>
-                    void openBookReader(entry.gutenbergId, entry.title, entry.author, entry.page)
-                  }
+                  onClick={() => openBook(entry.gutenbergId, entry.title, entry.author, entry.page)}
                   className="text-left rounded-lg bg-[#0D1117] hover:bg-[#131820] border border-[#2A323D] hover:border-[#D4A135]/60 p-3 space-y-2 transition-colors cursor-pointer"
                 >
                   <div className="min-w-0">
@@ -542,7 +464,7 @@ export function ReadingModule({
         </div>
       )}
 
-      {/* Daily Featured Reading Card */}
+      {/* Daily Featured Reading + Quick Full Sacred Books */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 bg-[#161B22] border border-[#D4A135]/45 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -590,9 +512,45 @@ export function ReadingModule({
             <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5" />
             <p className="leading-relaxed">{dailyReading.reflection}</p>
           </div>
+
+          {/* Quick Open Full Sacred Books */}
+          <div className="pt-2 space-y-2">
+            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#9BA6B2]">
+              Open Full Sacred Books
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {quickSacredBooks.map((item) => {
+                const meta = FREE_PUBLIC_DOMAIN_LIBRARY.find(
+                  (b) => b.gutenbergId === item.gutenbergId,
+                );
+                const resumePage = progressMap[String(item.gutenbergId)]?.page;
+                return (
+                  <button
+                    key={item.gutenbergId}
+                    type="button"
+                    onClick={() =>
+                      openBook(
+                        item.gutenbergId,
+                        meta?.title ?? item.label,
+                        meta?.author ?? 'Sacred Text',
+                        resumePage ?? 1,
+                        meta?.sampleExcerpt,
+                      )
+                    }
+                    className="text-left rounded-lg bg-[#0D1117] hover:bg-[#131820] border border-[#2A323D] hover:border-[#D4A135]/70 px-3 py-2.5 transition-colors cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-[#F0F3F6] truncate">{item.label}</div>
+                    <div className="text-[10px] font-mono text-[#FACC15] truncate">
+                      {resumePage && resumePage > 1 ? `Resume p. ${resumePage}` : item.short}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
-        {/* Scripture Chapter Study OR Official Storefront Links */}
+        {/* Scripture Chapter Highlights + Direct Full-Book Button */}
         <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 space-y-4">
           {scriptureBooks.length > 0 && activePassage && activeChapter ? (
             <>
@@ -615,7 +573,7 @@ export function ReadingModule({
                   >
                     {scriptureBooks.map((sb, idx) => (
                       <option key={sb.id} value={idx}>
-                        {sb.bookName.split('·')[0].trim()}
+                        {sb.bookName.split('—')[0].trim()}
                       </option>
                     ))}
                   </select>
@@ -641,22 +599,45 @@ export function ReadingModule({
 
               <div className="rounded-lg bg-[#0D1117] border border-[#242B35] p-3.5 space-y-2 max-h-56 overflow-y-auto">
                 {activeChapter.verses.map((v, idx) => (
-                  <p key={idx} className="text-xs text-[#E6EDF3] leading-relaxed">
+                  <p key={idx} className="text-xs text-[#E6EDF3] leading-relaxed font-serif">
                     {v}
                   </p>
                 ))}
               </div>
+
+              {quickSacredBooks[0] && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = quickSacredBooks[0];
+                    const meta = FREE_PUBLIC_DOMAIN_LIBRARY.find(
+                      (b) => b.gutenbergId === first.gutenbergId,
+                    );
+                    openBook(
+                      first.gutenbergId,
+                      meta?.title ?? first.label,
+                      meta?.author ?? 'Full Edition',
+                      progressMap[String(first.gutenbergId)]?.page ?? 1,
+                      meta?.sampleExcerpt,
+                    );
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  Open Full {quickSacredBooks[0].label}
+                </button>
+              )}
             </>
           ) : (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Library className="w-4 h-4 text-[#22C55E]" />
                 <h3 className="font-display text-sm font-bold text-[#F0F3F6]">
-                  Google Books & Amazon Kindle Free Picks
+                  Full Libraries & External Free Editions
                 </h3>
               </div>
               <p className="text-xs text-[#8B949E] leading-relaxed">
-                Tap any book below to open the full text right inside ChessEon, or explore official free collections on Google Books and Amazon Kindle:
+                Tap any book below to open the complete edition right inside ChessEon with tap-to-turn pages and scroll mode — or browse external free catalogs:
               </p>
               <div className="space-y-2">
                 {FREE_KINDLE_AND_GOOGLE_LINKS.map((link) => (
@@ -685,10 +666,10 @@ export function ReadingModule({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#242B35] pb-3">
           <div>
             <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
-              Free Public-Domain Books ({FREE_PUBLIC_DOMAIN_LIBRARY.length} Curated + 70,000+ Searchable)
+              Full Library ({FREE_PUBLIC_DOMAIN_LIBRARY.length} Curated + 70,000+ Searchable)
             </h2>
             <p className="text-xs text-[#8B949E]">
-              Tap Read Free Now to open the full book immediately with bookmarks, paper themes, and font-size controls.
+              Open any book to read page-by-page (tap left/right or swipe) or switch to continuous scroll, with chapter jump, paper themes, and saved bookmarks.
             </p>
           </div>
 
@@ -699,7 +680,7 @@ export function ReadingModule({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search thrillers, mystery, sci-fi..."
+                placeholder="Search Bible, Quran, Sherlock..."
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0D1117] border border-[#2A323D] text-xs"
               />
             </div>
@@ -758,7 +739,7 @@ export function ReadingModule({
         {searchResults !== null ? (
           searchResults.length === 0 ? (
             <p className="text-xs text-[#8B949E] py-4">
-              No public-domain books matched “{searchQuery}”. Try “Sherlock”, “Dracula”, “Chess”, or “Verne”.
+              No public-domain books matched “{searchQuery}”. Try “Bible”, “Quran”, “Dhammapada”, “Sherlock”, or “Dracula”.
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -794,10 +775,10 @@ export function ReadingModule({
                     <button
                       type="button"
                       disabled={!b.hasText}
-                      onClick={() => void openBookReader(b.id, b.title, b.author, resumePage ?? 1)}
+                      onClick={() => openBook(b.id, b.title, b.author, resumePage ?? 1)}
                       className="w-full py-2 px-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-40 text-[#052E16] text-xs font-bold cursor-pointer"
                     >
-                      {resumePage && resumePage > 1 ? `Resume Page ${resumePage}` : 'Read Free Now'}
+                      {resumePage && resumePage > 1 ? `Resume Page ${resumePage}` : 'Open & Read'}
                     </button>
                   </div>
                 );
@@ -809,7 +790,7 @@ export function ReadingModule({
             No saved books yet. Tap the bookmark icon on any book to pin it here.
           </p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {filteredCuratedBooks.map((book) => {
               const isSaved = savedIds.includes(book.gutenbergId);
               const resumePage = progressMap[String(book.gutenbergId)]?.page;
@@ -820,8 +801,8 @@ export function ReadingModule({
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[10px] font-mono text-[#FACC15]">
-                      <span>{book.genre}</span>
-                      <div className="flex items-center gap-1.5">
+                      <span className="truncate pr-2">{book.genre}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span>{book.year}</span>
                         <button
                           type="button"
@@ -848,7 +829,7 @@ export function ReadingModule({
                   <button
                     type="button"
                     onClick={() =>
-                      void openBookReader(
+                      openBook(
                         book.gutenbergId,
                         book.title,
                         book.author,
@@ -858,7 +839,7 @@ export function ReadingModule({
                     }
                     className="w-full py-2 px-3 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold cursor-pointer"
                   >
-                    {resumePage && resumePage > 1 ? `Resume Page ${resumePage}` : 'Read Free Now'}
+                    {resumePage && resumePage > 1 ? `Resume Page ${resumePage}` : 'Open & Read'}
                   </button>
                 </div>
               );
@@ -866,7 +847,7 @@ export function ReadingModule({
           </div>
         )}
 
-        {/* Storefront Links Row (visible even when scripture card is shown on top) */}
+        {/* Storefront Links Row */}
         {scriptureBooks.length > 0 && (
           <div className="pt-3 border-t border-[#242B35] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {FREE_KINDLE_AND_GOOGLE_LINKS.map((link) => (
@@ -888,213 +869,17 @@ export function ReadingModule({
         )}
       </div>
 
-      {/* Full-Screen Live Book Reader Modal */}
-      {reader && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5"
-          role="dialog"
-          aria-modal="true"
-          aria-label={reader.title}
-        >
-          <div className="w-full max-w-4xl max-h-[94vh] flex flex-col bg-[#161B22] border border-[#2A323D] rounded-2xl shadow-2xl overflow-hidden">
-            {/* Top Bar */}
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#242B35] shrink-0">
-              <div className="min-w-0">
-                <h3 className="font-display text-sm sm:text-base font-extrabold text-[#F0F3F6] truncate">
-                  {reader.title}
-                </h3>
-                <div className="text-[11px] text-[#8B949E] font-mono truncate">
-                  {reader.author} · Page {reader.page} of {reader.totalPages} ({readerPercent}%)
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => toggleSavedBook(reader.gutenbergId)}
-                  className="p-2 rounded-lg bg-[#0D1117] hover:bg-[#21262D] border border-[#2A323D] text-[#C9D1D9] cursor-pointer"
-                  aria-label="Save book"
-                >
-                  {savedIds.includes(reader.gutenbergId) ? (
-                    <BookmarkCheck className="w-4 h-4 text-[#FACC15]" />
-                  ) : (
-                    <Bookmark className="w-4 h-4" />
-                  )}
-                </button>
-                <a
-                  href={reader.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#21262D] hover:bg-[#30363D] text-xs font-semibold text-[#E6EDF3]"
-                >
-                  Gutenberg
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setReader(null)}
-                  className="p-2 rounded-lg bg-[#21262D] hover:bg-[#30363D] text-[#E6EDF3] cursor-pointer"
-                  aria-label="Close reader"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Reading Progress Strip */}
-            <div className="h-1 w-full bg-[#0D1117] shrink-0">
-              <div
-                className="h-full bg-[#22C55E] transition-all duration-200"
-                style={{width: `${Math.max(2, readerPercent)}%`}}
-              />
-            </div>
-
-            {/* Reader Appearance Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[#242B35] bg-[#11151C] shrink-0">
-              <div className="flex items-center gap-1.5">
-                {(['dark', 'sepia', 'light'] as ReaderPaperTheme[]).map((theme) => (
-                  <button
-                    key={theme}
-                    type="button"
-                    onClick={() => setReaderPrefs((p) => ({...p, paper: theme}))}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold capitalize border cursor-pointer ${
-                      readerPrefs.paper === theme
-                        ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
-                        : 'bg-[#0D1117] border-[#2A323D] text-[#9BA6B2]'
-                    }`}
-                  >
-                    {theme}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setReaderPrefs((p) => ({...p, fontSize: Math.max(13, p.fontSize - 1)}))
-                  }
-                  className="p-1.5 rounded bg-[#0D1117] border border-[#2A323D] text-[#C9D1D9] cursor-pointer"
-                  aria-label="Decrease font size"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] font-mono text-[#9BA6B2] w-10 text-center">
-                  {readerPrefs.fontSize}px
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setReaderPrefs((p) => ({...p, fontSize: Math.min(24, p.fontSize + 1)}))
-                  }
-                  className="p-1.5 rounded bg-[#0D1117] border border-[#2A323D] text-[#C9D1D9] cursor-pointer"
-                  aria-label="Increase font size"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {reader.error && (
-              <div className="mx-4 mt-3 px-3 py-2 rounded-lg bg-[#2A2210] border border-[#D4A135]/50 text-xs text-[#FEF3C7] flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <span>{reader.error}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void openBookReader(
-                      reader.gutenbergId,
-                      reader.title,
-                      reader.author,
-                      reader.page,
-                      reader.fallbackExcerpt,
-                    )
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#D4A135] text-[#11151C] font-bold cursor-pointer"
-                >
-                  <RotateCw className="w-3 h-3" />
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {/* Book Text Body */}
-            <div
-              ref={readerScrollRef}
-              className={`flex-1 overflow-y-auto m-3 sm:m-4 rounded-xl border p-5 sm:p-7 whitespace-pre-wrap leading-relaxed font-serif ${paperStyles[readerPrefs.paper]}`}
-              style={{fontSize: `${readerPrefs.fontSize}px`}}
-            >
-              {reader.loading ? (
-                <div className="flex flex-col items-center justify-center py-16 gap-3 opacity-80">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#FACC15]" />
-                  <div className="text-xs font-sans font-semibold">
-                    Opening book from Project Gutenberg...
-                  </div>
-                </div>
-              ) : (
-                reader.text
-              )}
-            </div>
-
-            {/* Bottom Navigation Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[#242B35] bg-[#11151C] shrink-0">
-              <button
-                type="button"
-                disabled={reader.loading || reader.page <= 1}
-                onClick={() =>
-                  void openBookReader(
-                    reader.gutenbergId,
-                    reader.title,
-                    reader.author,
-                    reader.page - 1,
-                    reader.fallbackExcerpt,
-                  )
-                }
-                className="px-3 py-2 rounded-lg bg-[#0D1117] hover:bg-[#21262D] border border-[#2A323D] disabled:opacity-40 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                Prev
-              </button>
-
-              <form onSubmit={handlePageJump} className="flex items-center gap-1.5 text-xs font-mono text-[#9BA6B2]">
-                <span>Page</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={reader.totalPages}
-                  value={pageJumpInput}
-                  onChange={(e) => setPageJumpInput(e.target.value)}
-                  className="w-16 px-2 py-1 rounded bg-[#0D1117] border border-[#2A323D] text-center text-[#F0F3F6]"
-                  aria-label="Jump to page"
-                />
-                <span>/ {reader.totalPages}</span>
-                <button
-                  type="submit"
-                  className="px-2 py-1 rounded bg-[#21262D] hover:bg-[#30363D] text-[#E6EDF3] font-sans font-bold cursor-pointer"
-                >
-                  Go
-                </button>
-              </form>
-
-              <button
-                type="button"
-                disabled={reader.loading || reader.page >= reader.totalPages}
-                onClick={() =>
-                  void openBookReader(
-                    reader.gutenbergId,
-                    reader.title,
-                    reader.author,
-                    reader.page + 1,
-                    reader.fallbackExcerpt,
-                  )
-                }
-                className="px-3 py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-40 text-[#052E16] text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                Next
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Full-Screen Portal Book Reader Modal */}
+      {activeBook && (
+        <BookReaderModal
+          book={activeBook}
+          saved={savedIds.includes(activeBook.gutenbergId)}
+          prefs={readerPrefs}
+          onUpdatePrefs={handleUpdatePrefs}
+          onToggleSave={toggleSavedBook}
+          onProgress={handleProgress}
+          onClose={() => setActiveBook(null)}
+        />
       )}
     </div>
   );
