@@ -31,6 +31,7 @@ import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
 import {PlacementQuiz} from '../PlacementQuiz';
+import {SkillTreePath, type SkillTreeNode, type SkillTreeTier} from '../SkillTreePath';
 
 const TACTICS_20_STORAGE_KEY = 'chess_tactics_20_learned_v1';
 
@@ -1216,138 +1217,178 @@ export function LessonsModule({
             </div>
           </div>
 
-          {/* Chess.com-style Sequential Row-by-Row Road */}
-          <div className="space-y-4">
-            {rows.map((row) => {
-              const rowCompletedCount = row.lessons.filter((l) =>
-                completedLessons.includes(l.id),
-              ).length;
-              const rowDone = rowCompletedCount === row.lessons.length;
+          {/* Interactive Branching Chess Mastery Tree */}
+          {(() => {
+            const buildLessonNodes = (lessons: ChessLesson[]): SkillTreeNode[] =>
+              lessons.map((lesson) => {
+                const globalIdx = CHESS_LESSONS.findIndex((l) => l.id === lesson.id);
+                const unlocked = isLessonUnlocked(globalIdx);
+                const done = completedLessons.includes(lesson.id);
+                const isSelected = globalIdx === lessonIdx;
+                const isNextFrontier = globalIdx === frontierIdx && !done;
+                const isRec = recommendedLessonIds.has(lesson.id);
 
-              return (
-                <section
-                  key={row.rowId}
-                  className={`rounded-xl border p-4 sm:p-5 space-y-4 ${
-                    rowDone
-                      ? 'bg-[#122019] border-[#22C55E]/40'
-                      : 'bg-[#161B22] border-[#2A323D]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-display text-base font-bold text-[#F0F3F6]">
-                          {row.rowTitle}
-                        </h3>
-                        {rowDone && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FACC15]">
-                            <Crown className="w-3.5 h-3.5" />
-                            Row Conquered
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[#8B949E] mt-0.5">{row.rowSubtitle}</p>
+                const status: SkillTreeNode['status'] = done
+                  ? 'completed'
+                  : !unlocked
+                    ? 'locked'
+                    : isSelected
+                      ? 'active'
+                      : isRec || isNextFrontier
+                        ? 'recommended'
+                        : 'unlocked';
+
+                return {
+                  id: lesson.id,
+                  title: lesson.title,
+                  subtitle: lesson.summary,
+                  meta: `${lesson.steps.length} drills · ${lesson.isMilestone ? 'Crown' : lesson.level}`,
+                  status,
+                  isMilestone: Boolean(lesson.isMilestone),
+                  badge: done
+                    ? 'DONE'
+                    : isRec
+                      ? 'FOR YOU'
+                      : isNextFrontier
+                        ? 'NEXT'
+                        : undefined,
+                  icon: lesson.pieceIcon ? (
+                    <div className="w-6 h-6">
+                      <PieceSvg type={lesson.pieceIcon} color="w" styleId={settings.pieceStyle} />
                     </div>
-                    <div className="text-xs font-mono font-bold text-[#9BA6B2] tabular-nums">
-                      {rowCompletedCount} / {row.lessons.length} nodes
-                    </div>
-                  </div>
+                  ) : (
+                    <GraduationCap className="w-4 h-4" />
+                  ),
+                  onClick: () => {
+                    if (unlocked) selectLesson(globalIdx);
+                  },
+                };
+              });
 
-                  {/* Connected Horizontal Sequential Row */}
-                  <div className="overflow-x-auto pb-2">
-                    <div className="flex items-stretch gap-2 min-w-max">
-                      {row.lessons.map((lesson, rIdx) => {
-                        const globalIdx = CHESS_LESSONS.findIndex((l) => l.id === lesson.id);
-                        const unlocked = isLessonUnlocked(globalIdx);
-                        const done = completedLessons.includes(lesson.id);
-                        const isSelected = globalIdx === lessonIdx;
-                        const isNextFrontier = globalIdx === frontierIdx && !done;
+            const getRow = (rowId: string) => rows.find((r) => r.rowId === rowId);
+            const rFund = getRow('row-fundamentals') ?? rows[0];
+            const rMates = getRow('row-mates') ?? rows[1];
+            const rTactics = getRow('row-tactics') ?? rows[2];
+            const rGambits = getRow('row-gambits') ?? rows[3];
+            const rEndgames = getRow('row-endgames') ?? rows[4];
 
-                        return (
-                          <div key={lesson.id} className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={!unlocked}
-                              onClick={() => selectLesson(globalIdx)}
-                              className={`w-44 p-3 rounded-xl border text-left transition-all flex flex-col justify-between gap-2 ${
-                                !unlocked
-                                  ? 'bg-[#0D1117]/70 border-[#21262D] opacity-55 cursor-not-allowed'
-                                  : isSelected
-                                    ? 'bg-[#1B2D22] border-[#22C55E] ring-1 ring-[#22C55E]/60 cursor-pointer'
-                                    : done
-                                      ? 'bg-[#122119] border-[#22C55E]/50 hover:border-[#22C55E] cursor-pointer'
-                                      : isNextFrontier
-                                        ? 'bg-[#221D11] border-[#D4A135] hover:border-[#FACC15] cursor-pointer'
-                                        : 'bg-[#0D1117] border-[#2A323D] hover:border-[#444C56] cursor-pointer'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="w-8 h-8 rounded-lg bg-[#0D1117] border border-[#2A323D] p-1 shrink-0 flex items-center justify-center">
-                                  {lesson.isMilestone ? (
-                                    <Crown
-                                      className={`w-5 h-5 ${
-                                        done
-                                          ? 'text-[#FACC15]'
-                                          : unlocked
-                                            ? 'text-[#D4A135]'
-                                            : 'text-[#6E7681]'
-                                      }`}
-                                    />
-                                  ) : lesson.pieceIcon ? (
-                                    <PieceSvg
-                                      type={lesson.pieceIcon}
-                                      color="w"
-                                      styleId={settings.pieceStyle}
-                                    />
-                                  ) : (
-                                    <GraduationCap className="w-4 h-4 text-[#22C55E]" />
-                                  )}
-                                </div>
+            const tiers: SkillTreeTier[] = [];
+            if (rFund) {
+              tiers.push({
+                id: 'tier-trunk',
+                kind: 'trunk',
+                branches: [
+                  {
+                    id: rFund.rowId,
+                    label: rFund.rowTitle,
+                    subtitle: rFund.rowSubtitle,
+                    accentColor: '#38BDF8',
+                    nodes: buildLessonNodes(rFund.lessons),
+                  },
+                ],
+              });
+            }
+            if (rMates && rTactics) {
+              tiers.push({
+                id: 'tier-combat',
+                kind: 'split',
+                title: 'Choose Your Combat Branch',
+                branches: [
+                  {
+                    id: rMates.rowId,
+                    label: rMates.rowTitle,
+                    subtitle: rMates.rowSubtitle,
+                    accentColor: '#F87171',
+                    nodes: buildLessonNodes(rMates.lessons),
+                  },
+                  {
+                    id: rTactics.rowId,
+                    label: rTactics.rowTitle,
+                    subtitle: rTactics.rowSubtitle,
+                    accentColor: '#FACC15',
+                    nodes: buildLessonNodes(rTactics.lessons),
+                  },
+                ],
+              });
+            }
+            if (rGambits && rEndgames) {
+              tiers.push({
+                id: 'tier-mastery',
+                kind: 'split',
+                title: 'Openings & Endgame Branches',
+                branches: [
+                  {
+                    id: rGambits.rowId,
+                    label: rGambits.rowTitle,
+                    subtitle: rGambits.rowSubtitle,
+                    accentColor: '#D4A135',
+                    nodes: buildLessonNodes(rGambits.lessons),
+                  },
+                  {
+                    id: rEndgames.rowId,
+                    label: rEndgames.rowTitle,
+                    subtitle: rEndgames.rowSubtitle,
+                    accentColor: '#A78BFA',
+                    nodes: buildLessonNodes(rEndgames.lessons),
+                  },
+                ],
+              });
+            }
+            tiers.push({
+              id: 'tier-bonus',
+              kind: 'split',
+              title: 'Side Branches & Deep Training',
+              branches: [
+                {
+                  id: 'branch-tactics20',
+                  label: '20 Tactical Patterns',
+                  subtitle: 'Forks, deflection, x-ray & famous mates',
+                  accentColor: '#FB923C',
+                  nodes: [
+                    {
+                      id: 'node-tactics20',
+                      title: 'Open 20 Pattern Branch',
+                      subtitle: 'Visual mini-board drills for every key tactic',
+                      meta: `${learnedTactics.length}/20 learned`,
+                      status:
+                        learnedTactics.length >= 20 ? 'completed' : 'unlocked',
+                      progressDone: learnedTactics.length,
+                      progressTotal: 20,
+                      icon: <Target className="w-4 h-4 text-[#FB923C]" />,
+                      onClick: () => setTab('tactics20'),
+                    },
+                  ],
+                },
+                {
+                  id: 'branch-basics',
+                  label: 'Basics & Piece Rules',
+                  subtitle: 'Castling, en passant, promotion & draws',
+                  accentColor: '#38BDF8',
+                  nodes: [
+                    {
+                      id: 'node-basics',
+                      title: 'Open Piece Rules Branch',
+                      subtitle: 'Interactive sandbox for every chess rule',
+                      meta: `${BASIC_TOPICS.length} interactive topics`,
+                      status: 'unlocked',
+                      icon: <BookOpen className="w-4 h-4 text-[#38BDF8]" />,
+                      onClick: () => setTab('basics'),
+                    },
+                  ],
+                },
+              ],
+            });
 
-                                {done ? (
-                                  <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
-                                ) : !unlocked ? (
-                                  <Lock className="w-3.5 h-3.5 text-[#6E7681] shrink-0" />
-                                ) : recommendedLessonIds.has(lesson.id) ? (
-                                  <span className="text-[10px] font-mono font-bold text-[#FACC15]">
-                                    FOR YOU
-                                  </span>
-                                ) : isNextFrontier ? (
-                                  <span className="text-[10px] font-mono font-bold text-[#FACC15]">
-                                    NEXT
-                                  </span>
-                                ) : (
-                                  <Play className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
-                                )}
-                              </div>
-
-                              <div>
-                                <div className="text-xs font-bold text-[#F0F3F6] leading-snug line-clamp-2">
-                                  {lesson.title}
-                                </div>
-                                <div className="text-[10px] font-mono text-[#8B949E] mt-1">
-                                  {lesson.steps.length} drills ·{' '}
-                                  {lesson.isMilestone ? 'Row Crown' : lesson.level}
-                                </div>
-                              </div>
-                            </button>
-
-                            {rIdx < row.lessons.length - 1 && (
-                              <ArrowRight
-                                className={`w-4 h-4 shrink-0 ${
-                                  done ? 'text-[#22C55E]' : 'text-[#30363D]'
-                                }`}
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </section>
-              );
-            })}
-          </div>
+            return (
+              <SkillTreePath
+                rootTitle="Chess Mastery Skill Tree"
+                rootSubtitle="Follow the trunk, pick your branches, and conquer every crown"
+                doneCount={completedLessons.length}
+                totalCount={CHESS_LESSONS.length}
+                tiers={tiers}
+              />
+            );
+          })()}
         </div>
       ) : tab === 'tactics20' ? (
         <div className="space-y-6">

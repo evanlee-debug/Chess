@@ -20,6 +20,7 @@ import type {BoardArrow, ChessPuzzle, ChessSettings, PuzzleTheme} from '../../ty
 import {notifyApp} from '../../utils/appNotify';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
+import {SkillTreePath, type SkillTreeNode, type SkillTreeTier} from '../SkillTreePath';
 import {
   loadTrainingStats,
   recordDailyPuzzleDone,
@@ -119,7 +120,7 @@ export function PuzzlesModule({
   onDailySolved,
   onVisionBest,
 }: PuzzlesModuleProps) {
-  const [mode, setMode] = useState<'rated' | 'journey' | 'daily' | 'rush' | 'streak' | 'vision'>('rated');
+  const [mode, setMode] = useState<'rated' | 'journey' | 'daily' | 'rush' | 'streak' | 'vision'>('journey');
   const [themeFilter, setThemeFilter] = useState<'All' | PuzzleTheme>('All');
   const dailySix = useMemo(() => getDailySixPuzzles(), []);
   const [dailySlot, setDailySlot] = useState(0);
@@ -1027,6 +1028,176 @@ export function PuzzlesModule({
           </div>
         )}
       </div>
+
+      {/* Full-Width Interactive Branching Puzzle Skill Tree */}
+      {(mode === 'journey' || mode === 'rated') && (() => {
+        const makeThemeNode = (
+          theme: PuzzleTheme,
+          title: string,
+          subtitle: string,
+          isMilestone = false,
+        ): SkillTreeNode => {
+          const list = PUZZLE_BANK.filter((p) => p.theme === theme);
+          const doneInTheme = list.filter((p) => solvedPuzzleIds.includes(p.id)).length;
+          const complete = list.length > 0 && doneInTheme === list.length;
+          const isActiveTheme = themeFilter === theme;
+
+          return {
+            id: `pz-branch-${theme}`,
+            title,
+            subtitle,
+            meta: `${list.length} ${list.length === 1 ? 'puzzle' : 'puzzles'}`,
+            status: complete
+              ? 'completed'
+              : isActiveTheme
+                ? 'active'
+                : doneInTheme > 0
+                  ? 'recommended'
+                  : 'unlocked',
+            badge: complete ? 'DONE' : isActiveTheme ? 'ACTIVE' : undefined,
+            isMilestone,
+            progressDone: doneInTheme,
+            progressTotal: list.length,
+            onClick: () => {
+              setThemeFilter(theme);
+              const firstUnsolved = list.findIndex((p) => !solvedPuzzleIds.includes(p.id));
+              setPuzzleIdx(firstUnsolved >= 0 ? firstUnsolved : 0);
+              window.scrollTo({top: 0, behavior: 'smooth'});
+            },
+            subItems: list.map((p) => ({
+              id: p.id,
+              label: `${p.title} (${p.rating} Elo)`,
+              done: solvedPuzzleIds.includes(p.id),
+              active: activePuzzle.id === p.id,
+              onClick: () => {
+                setThemeFilter(theme);
+                const idx = list.findIndex((x) => x.id === p.id);
+                setPuzzleIdx(idx >= 0 ? idx : 0);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              },
+            })),
+          };
+        };
+
+        const puzzleTiers: SkillTreeTier[] = [
+          {
+            id: 'pz-trunk',
+            kind: 'trunk',
+            branches: [
+              {
+                id: 'pz-b-start',
+                label: 'Foundations Trunk',
+                subtitle: 'Spot immediate checkmates to start your climb',
+                accentColor: '#38BDF8',
+                nodes: [
+                  makeThemeNode('Mate in 1', 'First Checkmates', 'Deliver the final blow in one move'),
+                ],
+              },
+            ],
+          },
+          {
+            id: 'pz-split-1',
+            kind: 'split',
+            title: 'Core Tactical Branches',
+            branches: [
+              {
+                id: 'pz-b-double',
+                label: 'Double Attacks & Batteries',
+                subtitle: 'Hit two targets or unleash hidden lines',
+                accentColor: '#FACC15',
+                nodes: [
+                  makeThemeNode('Fork', 'Forks & Double Hits', 'Attack two loose pieces together'),
+                  makeThemeNode('Discovered Attack', 'Discovered Batteries', 'Reveal a hidden line strike'),
+                ],
+              },
+              {
+                id: 'pz-b-lines',
+                label: 'Line & Alignment Tactics',
+                subtitle: 'Freeze and skewer pieces on ranks & diagonals',
+                accentColor: '#38BDF8',
+                nodes: [
+                  makeThemeNode('Pin', 'Absolute & Relative Pins', 'Freeze defenders against royalty'),
+                  makeThemeNode('Skewer', 'Royal Skewers', 'Drive the higher-value piece aside'),
+                ],
+              },
+            ],
+          },
+          {
+            id: 'pz-split-2',
+            kind: 'split',
+            title: 'Calculation & Sacrifice Branches',
+            branches: [
+              {
+                id: 'pz-b-mates',
+                label: 'Mating Net Branch',
+                subtitle: 'Multi-move forcing checkmate combinations',
+                accentColor: '#F87171',
+                nodes: [
+                  makeThemeNode('Mate in 2', 'Two-Move Mates', 'Force mate past every defense'),
+                  makeThemeNode('Mating patterns', 'Classic Mating Patterns', 'Iconic geometric mate traps'),
+                  makeThemeNode('Mate in 3', 'Three-Move Nets', 'Deep forcing calculation', true),
+                ],
+              },
+              {
+                id: 'pz-b-sac',
+                label: 'Dynamic Sacrifices Branch',
+                subtitle: 'Deflect, attract & strike with quiet precision',
+                accentColor: '#FB923C',
+                nodes: [
+                  makeThemeNode('Deflection', 'Deflection', 'Lure defenders off critical squares'),
+                  makeThemeNode('Attraction', 'Attraction', 'Pull the king into a mating square'),
+                  makeThemeNode('Sacrifice', 'Brilliant Sacrifices', 'Trade material to shatter safety', true),
+                  makeThemeNode('Quiet moves', 'Quiet Killer Moves', 'Devastating non-checking moves'),
+                ],
+              },
+            ],
+          },
+          {
+            id: 'pz-split-3',
+            kind: 'split',
+            title: 'Game Phase & Endgame Branches',
+            branches: [
+              {
+                id: 'pz-b-phases',
+                label: 'Battle Phases',
+                subtitle: 'Opening traps, middlegame blows & king hunts',
+                accentColor: '#D4A135',
+                nodes: [
+                  makeThemeNode('Opening tactics', 'Opening Traps', 'Punish early development slips'),
+                  makeThemeNode('Middlegame tactics', 'Middlegame Tactics', 'Sharp tactical combinations'),
+                  makeThemeNode('Attack the king', 'King Hunts', 'Break open castled shelters', true),
+                ],
+              },
+              {
+                id: 'pz-b-endgames',
+                label: 'Endgame Conversion Tree',
+                subtitle: 'Turn small edges into clean victories',
+                accentColor: '#A78BFA',
+                nodes: [
+                  makeThemeNode('Pawn endgames', 'Pawn Endgames', 'Opposition & breakthrough races'),
+                  makeThemeNode('Rook endgames', 'Rook Endgames', 'Active rooks & cut-off kings'),
+                  makeThemeNode('Queen endgames', 'Queen Endgames', 'Forcing checks & zugzwang'),
+                  makeThemeNode('Bishop endgames', 'Bishop Endgames', 'Color control & domination'),
+                  makeThemeNode('Knight endgames', 'Knight Endgames', 'Fork nets & corner races'),
+                  makeThemeNode('Pawn promotion', 'Promotion Races', 'Crown a new queen first', true),
+                ],
+              },
+            ],
+          },
+        ];
+
+        return (
+          <div className="lg:col-span-12">
+            <SkillTreePath
+              rootTitle="Tactical Puzzle Skill Tree"
+              rootSubtitle={`${solvedPuzzleIds.length}/${PUZZLE_BANK.length} puzzles solved · Click any branch or numbered dot to jump right in`}
+              doneCount={solvedPuzzleIds.length}
+              totalCount={PUZZLE_BANK.length}
+              tiers={puzzleTiers}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 }
