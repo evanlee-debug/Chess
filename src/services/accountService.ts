@@ -25,6 +25,7 @@ export interface RegisterAccountInput {
   startingElo?: number;
   guildMotto: string;
   settings: ChessSettings;
+  masteryMap?: Record<string, number>;
 }
 
 export function sanitizeUsername(raw: string): string {

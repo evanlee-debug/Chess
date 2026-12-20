@@ -1,4 +1,4 @@
-import {dispatchAppNotification} from './notifications';
+import {dispatchAppNotification, type PostNotifChannel} from './notifications';
 
 export type AppNoticeKind =
   | 'win'
@@ -32,6 +32,8 @@ export interface NotifyAppInput {
   actionLabel?: string;
   actionType?: AppNotice['actionType'];
   push?: boolean;
+  channel?: PostNotifChannel;
+  url?: string;
   dedupeKey?: string;
 }
 
@@ -67,6 +69,15 @@ export function subscribeAppNotices(fn: Listener): () => void {
   return () => {
     listeners.delete(fn);
   };
+}
+
+function inferChannel(input: NotifyAppInput): PostNotifChannel | undefined {
+  if (input.channel) return input.channel;
+  if (input.kind === 'win' || input.kind === 'achievement') return 'wins';
+  if (input.kind === 'country') return 'passports';
+  if (input.kind === 'streak') return 'streak';
+  if (input.actionType === 'puzzles') return 'puzzles';
+  return undefined;
 }
 
 /**
@@ -105,10 +116,21 @@ export function notifyApp(input: NotifyAppInput): void {
   }
 
   if (input.push) {
+    const channel = inferChannel(input);
+    const defaultUrl =
+      input.actionType === 'puzzles'
+        ? '/?tab=puzzles'
+        : input.actionType === 'passports'
+          ? '/?tab=community'
+          : input.actionType === 'analysis'
+            ? '/?tab=analysis'
+            : '/?tab=home';
     void dispatchAppNotification({
       title: notice.title,
       body: notice.subtitle || 'Open ChessEon to view your progress.',
       tag: notice.kind,
+      channel,
+      url: input.url ?? defaultUrl,
     });
   }
 }

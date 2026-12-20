@@ -92,6 +92,16 @@ export function ChessComBrandLogo({
  */
 export function ChessComNavIcon({id, className = 'w-6 h-6'}: {id: NavModule; className?: string}) {
   switch (id) {
+    case 'home':
+      return (
+        <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+          <rect x="4" y="4" width="10.5" height="10.5" rx="3" fill="#D4A135" />
+          <rect x="17.5" y="4" width="10.5" height="10.5" rx="3" fill="#22C55E" />
+          <rect x="4" y="17.5" width="10.5" height="10.5" rx="3" fill="#38BDF8" />
+          <rect x="17.5" y="17.5" width="10.5" height="10.5" rx="3" fill="#ECC55D" />
+        </svg>
+      );
+
     case 'online':
       return (
         <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">

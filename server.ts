@@ -1086,14 +1086,14 @@ async function startServer() {
 
       const startElo = Math.max(
         100,
-        Math.min(1500, Math.round(Number(body.startingElo ?? 450) || 450)),
+        Math.min(2000, Math.round(Number(body.startingElo ?? 450) || 450)),
       );
       const derivedTier: StoredAccount['experienceTier'] =
-        startElo <= 450
+        startElo <= 550
           ? 'beginner'
-          : startElo <= 900
+          : startElo <= 1050
             ? 'club'
-            : startElo <= 1300
+            : startElo <= 1500
               ? 'advanced'
               : 'master';
       const now = new Date().toISOString();
@@ -1285,22 +1285,33 @@ async function startServer() {
     const hasQuizElo =
       body.startingElo !== undefined && Number.isFinite(Number(body.startingElo));
     const clampedQuizElo = hasQuizElo
-      ? Math.max(100, Math.min(1500, Math.round(Number(body.startingElo))))
+      ? Math.max(100, Math.min(2000, Math.round(Number(body.startingElo))))
       : null;
 
     const rawTier = String(body.experienceTier ?? 'beginner');
     const derivedTier: StoredAccount['experienceTier'] = clampedQuizElo !== null
-      ? clampedQuizElo <= 450
+      ? clampedQuizElo <= 550
         ? 'beginner'
-        : clampedQuizElo <= 900
+        : clampedQuizElo <= 1050
           ? 'club'
-          : clampedQuizElo <= 1300
+          : clampedQuizElo <= 1500
             ? 'advanced'
             : 'master'
       : rawTier === 'beginner' || rawTier === 'club' || rawTier === 'advanced' || rawTier === 'master'
         ? rawTier
         : 'beginner';
     const baseElo = clampedQuizElo ?? STARTING_ELO_BY_TIER[derivedTier] ?? 400;
+    const initialMastery =
+      body.masteryMap && typeof body.masteryMap === 'object'
+        ? Object.fromEntries(
+            Object.entries(body.masteryMap as Record<string, unknown>)
+              .slice(0, 180)
+              .map(([k, v]) => [
+                String(k).slice(0, 64),
+                Math.max(0, Math.min(100, Math.round(Number(v) || 0))),
+              ]),
+          )
+        : {};
 
     const now = new Date().toISOString();
     const uid = `user_${crypto.randomUUID()}`;
@@ -1326,7 +1337,7 @@ async function startServer() {
       },
       settings: sanitizeSettingsInput(body.settings),
       completedLessons: [],
-      masteryMap: {},
+      masteryMap: initialMastery,
       unlockedAchievements: [],
       equippedBadgeId: null,
       botsDefeated: [],

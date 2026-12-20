@@ -4,8 +4,10 @@ import {
   BookOpen,
   Flame,
   Globe2,
+  Keyboard,
   LayoutGrid,
   Menu,
+  MoreHorizontal,
   Puzzle,
   Search,
   Settings,
@@ -21,6 +23,7 @@ import {CommandPalette} from './components/CommandPalette';
 import {EquippedBadgeTag} from './components/EquippedBadgeTag';
 import {PieceSvg} from './components/PieceSvg';
 import {SettingsDrawer} from './components/SettingsDrawer';
+import {ShortcutsModal} from './components/ShortcutsModal';
 import {
   NotificationCenterPopover,
   TopNotificationOverlay,
@@ -32,6 +35,7 @@ import {CheckmatesModule} from './components/modules/CheckmatesModule';
 import {CoachModule} from './components/modules/CoachModule';
 import {CommunityModule} from './components/modules/CommunityModule';
 import {GambitsModule} from './components/modules/GambitsModule';
+import {HomeWidgetsModule} from './components/modules/HomeWidgetsModule';
 import {LessonsModule} from './components/modules/LessonsModule';
 import {MidgameModule} from './components/modules/MidgameModule';
 import {OnlinePlayModule} from './components/modules/OnlinePlayModule';
@@ -73,9 +77,11 @@ import {
   type AppNotice,
 } from './utils/appNotify';
 import {
-  loadPushEnabled,
+  loadPostNotifPrefs,
+  maybeFireScheduledDailyReminder,
   requestPushPermission,
-  savePushEnabled,
+  savePostNotifPrefs,
+  type PostNotifPrefs,
 } from './utils/notifications';
 import {getReligionBrand} from './utils/religionBrand';
 import type {
@@ -149,6 +155,7 @@ const NAV_ITEMS: Array<{
   label: string;
   section: NavSection;
 }> = [
+  {id: 'home', label: 'Home & Widgets', section: 'Play'},
   {id: 'bots', label: 'Play Bots', section: 'Play'},
   {id: 'coach', label: 'Coaches', section: 'Play'},
   {id: 'online', label: 'Play Online', section: 'Play'},
@@ -182,7 +189,7 @@ export default function App() {
     if (tab && NAV_ITEMS.some((item) => item.id === tab)) {
       return tab;
     }
-    return 'bots';
+    return 'home';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -215,7 +222,9 @@ export default function App() {
   const [targetBotId, setTargetBotId] = useState<string | null>(null);
   const [widgetsOpen, setWidgetsOpen] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
-  const [pushEnabled, setPushEnabled] = useState<boolean>(() => loadPushEnabled());
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [postNotifPrefs, setPostNotifPrefs] = useState<PostNotifPrefs>(() => loadPostNotifPrefs());
+  const pushEnabled = postNotifPrefs.enabled;
   const [toasts, setToasts] = useState<AppNotice[]>([]);
   const [notifHistory, setNotifHistory] = useState<AppNotice[]>(() => loadNoticeHistory());
   const [notifOpen, setNotifOpen] = useState(false);
@@ -1033,11 +1042,17 @@ export default function App() {
     [settings.religion],
   );
 
+  const handleUpdatePostNotifPrefs = useCallback((next: PostNotifPrefs) => {
+    setPostNotifPrefs(next);
+    savePostNotifPrefs(next);
+  }, []);
+
   const handleTogglePush = useCallback(async () => {
     if (!pushEnabled) {
       const perm = await requestPushPermission();
-      setPushEnabled(true);
-      savePushEnabled(true);
+      const next: PostNotifPrefs = {...postNotifPrefs, enabled: true};
+      setPostNotifPrefs(next);
+      savePostNotifPrefs(next);
       notifyApp({
         kind: 'info',
         title: perm === 'granted' ? 'Post Notifications Enabled' : 'Top Bar Alerts Active',
@@ -1047,15 +1062,38 @@ export default function App() {
             : 'Floating top popups are active across the entire app.',
       });
     } else {
-      setPushEnabled(false);
-      savePushEnabled(false);
+      const next: PostNotifPrefs = {...postNotifPrefs, enabled: false};
+      setPostNotifPrefs(next);
+      savePostNotifPrefs(next);
       notifyApp({
         kind: 'info',
         title: 'Push Alerts Paused',
         subtitle: 'In-app top popups stay active. Resume push alerts anytime from the bell.',
       });
     }
-  }, [pushEnabled]);
+  }, [postNotifPrefs, pushEnabled]);
+
+  // Quietly check for the user's scheduled daily puzzle/streak post notification
+  useEffect(() => {
+    const checkReminder = () => {
+      if (!accountProfile) return;
+      maybeFireScheduledDailyReminder(ratings.streakDays, (title, body) => {
+        notifyApp({
+          kind: 'streak',
+          title,
+          subtitle: body,
+          actionLabel: 'Puzzles',
+          actionType: 'puzzles',
+        });
+      });
+    };
+    const initial = window.setTimeout(checkReminder, 4000);
+    const interval = window.setInterval(checkReminder, 60_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+    };
+  }, [accountProfile, postNotifPrefs, ratings.streakDays]);
 
   const handleSendTestNotification = useCallback(() => {
     void requestPushPermission().then((perm) => {
@@ -1067,6 +1105,8 @@ export default function App() {
             ? 'Test alert sent! Wins, correct moves, puzzles, and badges pop up on top.'
             : 'Top popup alert is live across every mode in ChessEon!',
         push: true,
+        channel: 'wins',
+        url: '/?tab=home',
       });
     });
   }, []);
@@ -1078,14 +1118,53 @@ export default function App() {
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setShortcutsOpen(false);
         setCmdPaletteOpen((v) => !v);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+        } else if (notifOpen) {
+          setNotifOpen(false);
+        } else if (widgetsOpen) {
+          setWidgetsOpen(false);
+        } else if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+        }
+        return;
+      }
+
+      if (isTyping || e.metaKey || e.ctrlKey || e.altKey || cmdPaletteOpen) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSettings((p) => ({...p, flipped: !p.flipped}));
+        notifyApp({kind: 'info', title: 'Board Flipped', subtitle: 'Orientation rotated White ↔ Black.'});
+      } else if (e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        setSettings((p) => ({...p, zenMode: !p.zenMode}));
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, []);
+  }, [cmdPaletteOpen, mobileMenuOpen, notifOpen, settingsOpen, shortcutsOpen, widgetsOpen]);
 
   if (restoringSession && (!authToken || !accountProfile)) {
     return (
@@ -1226,6 +1305,74 @@ export default function App() {
         </div>
       </aside>
 
+      {/* Tablet Slim Icon Rail (iPad & Android Tablets) */}
+      <aside
+        aria-label="Tablet navigation"
+        className={`${settings.zenMode ? 'hidden' : 'hidden md:flex lg:hidden'} md:sticky md:top-0 md:h-dvh flex-col items-center w-[68px] shrink-0 bg-[#131820] border-r border-[#242B35] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] px-2 justify-between gap-2`}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveNav('bots')}
+          title={getReligionBrand(settings.religion).appName}
+          aria-label="Go to Play Bots"
+          className="w-11 h-11 rounded-xl bg-[#21262D] border border-[#30363D] flex items-center justify-center shrink-0 cursor-pointer"
+        >
+          <PieceSvg
+            type={emblemPiece}
+            color="w"
+            styleId={settings.pieceStyle}
+            className="w-6 h-6"
+          />
+        </button>
+
+        <nav
+          className="flex-1 w-full overflow-y-auto no-scrollbar py-1 flex flex-col items-center gap-1"
+          aria-label="Modules"
+        >
+          {resolvedNavItems.map((item) => {
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveNav(item.id)}
+                title={item.label}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#21262D] text-[#F0F3F6] shadow-[inset_0_0_0_1px_rgba(212,161,53,0.45)]'
+                    : 'text-[#C9D1D9] hover:bg-[#1A2029]'
+                }`}
+              >
+                <ChessComNavIcon id={item.id} className="w-5 h-5" />
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex flex-col items-center gap-1.5 shrink-0 pt-2 border-t border-[#242B35] w-full">
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(true)}
+            title="Shortcuts & Device Guide (?)"
+            aria-label="Open shortcuts and device guide"
+            className="w-11 h-11 rounded-xl bg-[#0D1117]/80 hover:bg-[#21262D] border border-[#2A323D] flex items-center justify-center text-[#9BA6B2] hover:text-[#FACC15] cursor-pointer"
+          >
+            <Keyboard className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings"
+            aria-label="Open settings"
+            className="w-11 h-11 rounded-xl bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] flex items-center justify-center text-[#C9D1D9] hover:text-[#F0F3F6] cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
+      </aside>
+
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
@@ -1233,14 +1380,14 @@ export default function App() {
             className="fixed inset-0 bg-black/60 backdrop-blur-[2px] animate-backdrop-in"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 w-64 bg-[#131820] border-r border-[#242B35] h-full p-4 overflow-y-auto flex flex-col justify-between gap-4 animate-drawer-left-in">
+          <aside className="relative z-10 w-[min(18rem,86vw)] bg-[#131820] border-r border-[#242B35] h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-4 overflow-y-auto overscroll-contain flex flex-col justify-between gap-4 animate-drawer-left-in">
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <ChessComBrandLogo uiTheme={settings.uiTheme} religion={settings.religion} />
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-2 rounded-lg bg-[#21262D] cursor-pointer"
+                  className="w-10 h-10 rounded-xl bg-[#21262D] border border-[#30363D] flex items-center justify-center cursor-pointer shrink-0"
                   aria-label="Close navigation"
                 >
                   <X className="w-4 h-4" />
@@ -1266,14 +1413,14 @@ export default function App() {
                                 setMobileMenuOpen(false);
                               }}
                               aria-current={active ? 'page' : undefined}
-                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left cursor-pointer ${
+                              className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-left cursor-pointer ${
                                 active
                                   ? 'bg-[#21262D] text-[#F0F3F6] font-bold shadow-[inset_0_0_0_1px_rgba(212,161,53,0.28)]'
                                   : 'text-[#C9D1D9] hover:bg-[#1A2029]'
                               }`}
                             >
                               <ChessComNavIcon id={item.id} className="w-5 h-5 shrink-0" />
-                              <span className="text-xs font-semibold">{item.label}</span>
+                              <span className="text-[13px] font-semibold">{item.label}</span>
                             </button>
                           );
                         })}
@@ -1284,10 +1431,39 @@ export default function App() {
               </nav>
             </div>
 
-            <div className="space-y-2 border-t border-[#242B35] pt-3">
-              <div className="flex items-center gap-1.5 flex-wrap text-xs font-bold text-[#F0F3F6]">
-                <span className="truncate">{accountProfile.displayName} (@{accountProfile.username})</span>
-                <EquippedBadgeTag badgeId={equippedBadgeId} compact />
+            <div className="space-y-2.5 border-t border-[#242B35] pt-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 min-w-0 font-bold text-[#F0F3F6]">
+                  <span className="truncate">{accountProfile.displayName}</span>
+                  <EquippedBadgeTag badgeId={equippedBadgeId} compact />
+                </div>
+                <span className="font-mono text-[11px] font-bold text-[#22C55E] tabular-nums shrink-0">
+                  {ratings.blitz}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShortcutsOpen(true);
+                  }}
+                  className="min-h-[44px] px-2.5 rounded-xl bg-[#0D1117] border border-[#2A323D] text-xs font-semibold text-[#C9D1D9] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Keyboard className="w-3.5 h-3.5 text-[#D4A135]" />
+                  <span>Guide</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  className="min-h-[44px] px-2.5 rounded-xl bg-[#21262D] border border-[#30363D] text-xs font-semibold text-[#F0F3F6] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5 text-[#9BA6B2]" />
+                  <span>Settings</span>
+                </button>
               </div>
               <PWAInstallButton religion={settings.religion} />
             </div>
@@ -1297,145 +1473,175 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar (Mobile menu + compact context strip) */}
-        <header className={`h-12 border-b border-[#242B35] bg-[#131820] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 ${settings.zenMode ? 'hidden' : 'lg:hidden'}`}>
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="p-1.5 rounded-md bg-[#21262D] border border-[#30363D] cursor-pointer"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <h1 className="font-display text-sm font-bold text-[#F0F3F6] truncate">
-              {activeMeta.label}
-            </h1>
-          </div>
+        {/* Unified Sticky Top Bar (Phone, Tablet & PC — zero double stacking) */}
+        <header
+          className={`sticky top-0 z-30 border-b border-[#242B35] bg-[#131820]/90 backdrop-blur-md pt-[env(safe-area-inset-top)] shrink-0 ${
+            settings.zenMode ? 'hidden' : 'block'
+          }`}
+        >
+          <div className="px-3 sm:px-5 lg:px-6 h-[52px] flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-x-auto no-scrollbar text-xs">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="md:hidden w-10 h-10 -ml-1 rounded-xl bg-[#21262D] border border-[#30363D] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
 
-          <div className="flex items-center gap-2">
-            <PWAInstallButton compact religion={settings.religion} />
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Open board and gameplay settings"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#21262D] border border-[#30363D] text-xs font-semibold text-[#EEF2F6] cursor-pointer"
-            >
-              <Settings className="w-4 h-4 text-[#9BA6B2]" />
-              <span>Settings</span>
-            </button>
+              <span className="hidden lg:inline text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6E7681] shrink-0">
+                {activeMeta.section}
+              </span>
+              <span className="hidden lg:inline text-[#30363D] shrink-0" aria-hidden="true">/</span>
+              <h1 className="font-display text-sm font-bold text-[#F0F3F6] truncate shrink-0">
+                {activeMeta.label}
+              </h1>
+
+              <span className="hidden sm:inline text-[#30363D] shrink-0" aria-hidden="true">·</span>
+              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#FACC15] tabular-nums shrink-0">
+                <Flame className="w-3.5 h-3.5" />
+                {ratings.streakDays}d
+              </span>
+              <span className="hidden md:inline text-[#30363D] shrink-0" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setActiveNav('community')}
+                className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer tabular-nums"
+              >
+                <Globe2 className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span>
+                  {stampedCountries.length}/{totalCountriesAvailable}
+                </span>
+              </button>
+              <span className="hidden xl:inline text-[#30363D] shrink-0" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setActiveNav('puzzles')}
+                className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
+              >
+                <Puzzle className="w-3.5 h-3.5 text-[#FB923C]" />
+                <span>Daily Puzzle</span>
+              </button>
+              <span className="hidden xl:inline text-[#30363D] shrink-0" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setActiveNav('reading')}
+                className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#FACC15]" />
+                <span>
+                  {settings.religion === 'christian'
+                    ? 'Bible'
+                    : settings.religion === 'islam'
+                      ? 'Quran'
+                      : 'Free Books'}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCmdPaletteOpen(true)}
+                aria-label="Quick search and jump (Cmd+K)"
+                className="h-9 min-w-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg bg-[#0D1117]/80 hover:bg-[#21262D] border border-[#2A323D] text-[11px] font-medium text-[#9BA6B2] hover:text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5 text-[#D4A135]" />
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="hidden lg:inline font-mono text-[9px] text-[#6E7681] ml-0.5">⌘K</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                title="Shortcuts & Device Guide (?)"
+                aria-label="Shortcuts and device guide"
+                className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D1117]/80 hover:bg-[#21262D] border border-[#2A323D] text-[#9BA6B2] hover:text-[#FACC15] cursor-pointer shrink-0"
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setWidgetsOpen(true)}
+                aria-label="Open widgets"
+                className="h-9 min-w-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[11px] font-bold text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-[#FACC15]" />
+                <span className="hidden sm:inline">Widgets</span>
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={handleToggleNotifCenter}
+                  title="Notifications"
+                  aria-label={`Notifications${unreadNotifCount > 0 ? ` (${unreadNotifCount} unread)` : ''}`}
+                  aria-expanded={notifOpen}
+                  className={`relative h-9 w-9 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 ${
+                    notifOpen || unreadNotifCount > 0
+                      ? 'bg-[#1D2E25] border-[#22C55E]/50 text-[#86EFAC]'
+                      : 'bg-[#0D1117] border-[#2A323D] text-[#9BA6B2] hover:text-[#F0F3F6]'
+                  }`}
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#22C55E] text-[#052E16] text-[9px] font-extrabold flex items-center justify-center leading-none border border-[#131820]">
+                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+                <NotificationCenterPopover
+                  open={notifOpen}
+                  history={notifHistory}
+                  pushEnabled={pushEnabled}
+                  onClose={() => setNotifOpen(false)}
+                  onTogglePush={() => void handleTogglePush()}
+                  onSendTest={handleSendTestNotification}
+                  onMarkAllRead={handleMarkAllNotifsRead}
+                  onClear={handleClearNotifs}
+                  onAction={handleNoticeAction}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Open board and gameplay settings"
+                className="lg:hidden h-9 w-9 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] flex items-center justify-center text-[#EEF2F6] cursor-pointer shrink-0"
+              >
+                <Settings className="w-4 h-4 text-[#9BA6B2]" />
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Top Context Bar */}
-        <div className="sticky top-0 z-30 border-b border-[#242B35] bg-[#131820]/90 backdrop-blur-md px-4 sm:px-6 h-12 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0 overflow-x-auto text-xs">
-            <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-[0.1em] text-[#6E7681] shrink-0">
-              {activeMeta.section}
-            </span>
-            <span className="hidden md:inline text-[#30363D]" aria-hidden="true">/</span>
-            <span className="hidden md:inline font-display text-sm font-bold text-[#F0F3F6] shrink-0">
-              {activeMeta.label}
-            </span>
-            <span className="hidden md:inline text-[#30363D]" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#FACC15] tabular-nums shrink-0">
-              <Flame className="w-3.5 h-3.5" />
-              {ratings.streakDays}d
-            </span>
-            <span className="text-[#30363D]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setActiveNav('community')}
-              className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer tabular-nums"
-            >
-              <Globe2 className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>
-                {stampedCountries.length}/{totalCountriesAvailable} Nations
-              </span>
-            </button>
-            <span className="text-[#30363D]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setActiveNav('puzzles')}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
-            >
-              <Puzzle className="w-3.5 h-3.5 text-[#FB923C]" />
-              <span className="hidden sm:inline">Daily Puzzle</span>
-            </button>
-            <span className="text-[#30363D]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setActiveNav('reading')}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9BA6B2] hover:text-[#F0F3F6] shrink-0 cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[#FACC15]" />
-              <span className="hidden sm:inline">
-                {settings.religion === 'christian'
-                  ? 'Bible'
-                  : settings.religion === 'islam'
-                    ? 'Quran'
-                    : 'Free Books'}
-              </span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCmdPaletteOpen(true)}
-              aria-label="Quick search and jump (Cmd+K)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D1117]/80 hover:bg-[#21262D] border border-[#2A323D] text-[11px] font-medium text-[#9BA6B2] hover:text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <Search className="w-3.5 h-3.5 text-[#D4A135]" />
-              <span className="hidden sm:inline">Search</span>
-              <kbd className="hidden md:inline font-mono text-[9px] text-[#6E7681] ml-0.5">⌘K</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWidgetsOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[11px] font-bold text-[#F0F3F6] cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-[#FACC15]" />
-              <span className="hidden sm:inline">Widgets</span>
-            </button>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={handleToggleNotifCenter}
-                title="Notifications"
-                aria-label={`Notifications${unreadNotifCount > 0 ? ` (${unreadNotifCount} unread)` : ''}`}
-                aria-expanded={notifOpen}
-                className={`relative p-1.5 rounded-lg border cursor-pointer shrink-0 ${
-                  notifOpen || unreadNotifCount > 0
-                    ? 'bg-[#1D2E25] border-[#22C55E]/50 text-[#86EFAC]'
-                    : 'bg-[#0D1117] border-[#2A323D] text-[#9BA6B2] hover:text-[#F0F3F6]'
-                }`}
-              >
-                <Bell className="w-3.5 h-3.5" />
-                {unreadNotifCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#22C55E] text-[#052E16] text-[9px] font-extrabold flex items-center justify-center leading-none border border-[#131820]">
-                    {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                  </span>
-                )}
-              </button>
-              <NotificationCenterPopover
-                open={notifOpen}
-                history={notifHistory}
-                pushEnabled={pushEnabled}
-                onClose={() => setNotifOpen(false)}
-                onTogglePush={() => void handleTogglePush()}
-                onSendTest={handleSendTestNotification}
-                onMarkAllRead={handleMarkAllNotifsRead}
-                onClear={handleClearNotifs}
-                onAction={handleNoticeAction}
-              />
-            </div>
-          </div>
-        </div>
-
         {/* Module Viewport */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
+        <main
+          className={`flex-1 overflow-y-auto px-3.5 pt-3.5 sm:p-6 lg:p-7 ${
+            settings.zenMode
+              ? 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+              : 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-7'
+          }`}
+        >
           <div key={activeNav} className="max-w-[1360px] mx-auto animate-panel-in">
+            {activeNav === 'home' && (
+              <HomeWidgetsModule
+                settings={settings}
+                ratings={ratings}
+                accountProfile={accountProfile}
+                equippedBadgeId={equippedBadgeId}
+                completedLessons={completedLessons}
+                masteryMap={masteryMap}
+                unlockedAchievements={unlockedAchievements}
+                stampedCountries={stampedCountries}
+                notifHistory={notifHistory}
+                postNotifPrefs={postNotifPrefs}
+                onUpdatePostNotifPrefs={handleUpdatePostNotifPrefs}
+                onRequestPush={requestPushPermission}
+                onNavigate={(tab) => setActiveNav(tab)}
+                onChallengeCountryBot={handleChallengeCountryBot}
+                onNoticeAction={handleNoticeAction}
+              />
+            )}
+
             {activeNav === 'online' && (
               <OnlinePlayModule
                 settings={settings}
@@ -1508,7 +1714,9 @@ export default function App() {
                   if (pct >= 100) {
                     const earned = ['first-gambit'];
                     if (id === 'alien-gambit') earned.push('alien-gambit-master');
-                    const masteredCount = Object.values(nextMap).filter((v) => v >= 100).length;
+                    const masteredCount = Object.entries(nextMap).filter(
+                      ([k, v]) => !k.startsWith('quiz_') && v >= 100,
+                    ).length;
                     if (masteredCount >= 5) earned.push('five-gambits');
                     unlockAchievements(earned);
                   }
@@ -1555,6 +1763,12 @@ export default function App() {
               <LessonsModule
                 settings={settings}
                 completedLessons={completedLessons}
+                masteryMap={masteryMap}
+                playerElo={ratings.rapid}
+                userUid={accountProfile?.uid}
+                onSaveQuizResult={(summary) => {
+                  setMasteryMap((prev) => ({...prev, ...summary.masteryPatch}));
+                }}
                 onCompleteLesson={(id) => {
                   const nextCompleted = completedLessons.includes(id)
                     ? completedLessons
@@ -1621,6 +1835,54 @@ export default function App() {
         </main>
       </div>
 
+      {/* Mobile Bottom Navigation Bar (iPhone & Android Phones) */}
+      {!settings.zenMode && (
+        <nav
+          aria-label="Quick mobile navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#242B35] bg-[#131820]/95 backdrop-blur-md pb-[max(0.35rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+        >
+          <div className="grid grid-cols-5 gap-0.5 px-1 pt-1">
+            {(
+              [
+                {id: 'home', label: 'Home'},
+                {id: 'bots', label: 'Bots'},
+                {id: 'puzzles', label: 'Puzzles'},
+                {id: 'lessons', label: 'Learn'},
+              ] as Array<{id: NavModule; label: string}>
+            ).map((tab) => {
+              const active = activeNav === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveNav(tab.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                    active ? 'text-[#D4A135] bg-[#21262D]/80' : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+                  }`}
+                >
+                  <ChessComNavIcon id={tab.id} className="w-5 h-5" />
+                  <span className="text-[10px] font-bold leading-none">{tab.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="More modes and menu"
+              className={`min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                !['home', 'bots', 'puzzles', 'lessons'].includes(activeNav)
+                  ? 'text-[#D4A135] bg-[#21262D]/80'
+                  : 'text-[#9BA6B2] hover:text-[#F0F3F6]'
+              }`}
+            >
+              <MoreHorizontal className="w-5 h-5" />
+              <span className="text-[10px] font-bold leading-none">More</span>
+            </button>
+          </div>
+        </nav>
+      )}
+
       {/* Interactive Widgets Panel */}
       <WidgetsPanel
         open={widgetsOpen}
@@ -1637,7 +1899,7 @@ export default function App() {
         onChallengeCountryBot={handleChallengeCountryBot}
       />
 
-      {/* Comprehensive Settings Drawer */}
+      {/* Command Palette */}
       <CommandPalette
         open={cmdPaletteOpen}
         onClose={() => setCmdPaletteOpen(false)}
@@ -1647,7 +1909,19 @@ export default function App() {
         onChallengeBot={handleChallengeCountryBot}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenWidgets={() => setWidgetsOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onFlipBoard={() => setSettings((p) => ({...p, flipped: !p.flipped}))}
         onToggleZen={() => setSettings((p) => ({...p, zenMode: !p.zenMode}))}
+      />
+
+      {/* Keyboard Shortcuts & Cross-Device Guide */}
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        onNavigate={(tab) => setActiveNav(tab)}
+        onFlipBoard={() => setSettings((p) => ({...p, flipped: !p.flipped}))}
+        onToggleZen={() => setSettings((p) => ({...p, zenMode: !p.zenMode}))}
+        onOpenCommandPalette={() => setCmdPaletteOpen(true)}
       />
 
       <SettingsDrawer
@@ -1661,6 +1935,10 @@ export default function App() {
         onOpenWidgets={() => {
           setSettingsOpen(false);
           setWidgetsOpen(true);
+        }}
+        onOpenShortcuts={() => {
+          setSettingsOpen(false);
+          setShortcutsOpen(true);
         }}
         onSendTestNotification={handleSendTestNotification}
       />

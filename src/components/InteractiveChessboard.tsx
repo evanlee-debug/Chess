@@ -1076,11 +1076,25 @@ export function InteractiveChessboard({
       }
     };
 
+    const handlePointerCancel = () => {
+      setDraggingFrom(null);
+      hoverDropRef.current = null;
+      setHoverDropSquare(null);
+      setRightDragStart(null);
+      setRightDragHover(null);
+      setHandDragStart(null);
+      setHandDragHover(null);
+    };
+
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('blur', handlePointerCancel);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('blur', handlePointerCancel);
     };
   }, [draggingFrom, fen, getSquareFromClient, handDragStart, rightDragStart, tryCommitMove]);
 
@@ -1102,7 +1116,7 @@ export function InteractiveChessboard({
       return;
     }
 
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     if (settings.handDrawHintLines && drawLineMode) {
       const color = HAND_LINE_COLORS[handLines.length % HAND_LINE_COLORS.length];
@@ -1249,7 +1263,7 @@ export function InteractiveChessboard({
           ref={boardRef}
           data-impact={impactTick}
           onContextMenu={(e) => e.preventDefault()}
-          className={`relative w-full aspect-square overflow-hidden touch-none ${
+          className={`relative w-full aspect-square overflow-hidden touch-none select-none [-webkit-touch-callout:none] ${
             resolvedEditFx?.preset && resolvedEditFx.preset !== 'off' && (resolvedEditFx.isMate || resolvedEditFx.classification === 'brilliant' || captureRippleSq)
               ? 'animate-editfx-impact'
               : ''

@@ -16,6 +16,7 @@ import {
   Sparkles,
   Stamp,
   Swords,
+  Target,
   X,
 } from 'lucide-react';
 import {ACHIEVEMENTS} from '../catalog/achievements';
@@ -26,8 +27,9 @@ import type {ChessSettings, NavModule, PlayerRatings} from '../types/chess';
 import {getNotificationPermission, type PushPermissionState} from '../utils/notifications';
 import {getReligionBrand} from '../utils/religionBrand';
 import {OpeningExplorerWidget} from './OpeningExplorerWidget';
+import {MiniPuzzleBoard} from './MiniPuzzleBoard';
 
-type WidgetId = 'snapshot' | 'midgame' | 'explorer' | 'puzzle' | 'reading' | 'passports' | 'notifications';
+type WidgetId = 'goals' | 'snapshot' | 'midgame' | 'explorer' | 'puzzle' | 'reading' | 'passports' | 'notifications';
 
 interface WidgetPref {
   id: WidgetId;
@@ -38,6 +40,7 @@ interface WidgetPref {
 const WIDGETS_PREF_KEY = 'chesseon_widgets_order_v1';
 
 const DEFAULT_WIDGET_PREFS: WidgetPref[] = [
+  {id: 'goals', label: 'Daily Training Goals', visible: true},
   {id: 'snapshot', label: 'Arena Snapshot', visible: true},
   {id: 'midgame', label: 'Midgame Mode Quick Battle', visible: true},
   {id: 'explorer', label: 'Opening Explorer (ECO & Masters)', visible: true},
@@ -155,6 +158,46 @@ export function WidgetsPanel({
   const winRate = totalGames > 0 ? Math.round((ratings.wins / totalGames) * 100) : 0;
 
   const renderWidget = (id: WidgetId) => {
+    if (id === 'goals') {
+      const quickGoals: Array<{tab: NavModule; label: string; sub: string; accent: string}> = [
+        {tab: 'puzzles', label: 'Daily Puzzle', sub: 'Tactics & Rush', accent: 'text-[#FB923C]'},
+        {tab: 'lessons', label: 'Study Plan', sub: 'Personalized lessons', accent: 'text-[#FACC15]'},
+        {tab: 'bots', label: 'Beat a Bot', sub: '197 unique rivals', accent: 'text-[#22C55E]'},
+        {tab: 'midgame', label: 'Midgame Battle', sub: '16 sharp positions', accent: 'text-[#38BDF8]'},
+        {tab: 'reading', label: 'Daily Reading', sub: 'Free books & wisdom', accent: 'text-[#D4A135]'},
+        {tab: 'analysis', label: 'Game Review', sub: 'Engine analysis', accent: 'text-[#A78BFA]'},
+      ];
+      return (
+        <div key={id} className="rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5">
+              <Target className="w-4 h-4 text-[#22C55E]" />
+              Daily Training Hub
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#FACC15] tabular-nums">
+              <Flame className="w-3.5 h-3.5" />
+              {ratings.streakDays}d
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {quickGoals.map((g) => (
+              <button
+                key={g.tab}
+                type="button"
+                onClick={() => {
+                  onNavigate(g.tab);
+                  onClose();
+                }}
+                className="min-h-[48px] px-3 py-2 rounded-xl border border-[#2A323D] bg-[#0D1117] hover:bg-[#1A2029] hover:border-[#444C56] text-left cursor-pointer"
+              >
+                <div className={`text-xs font-bold truncate ${g.accent}`}>{g.label}</div>
+                <div className="text-[10px] text-[#8B949E] truncate">{g.sub}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
     if (id === 'snapshot') {
       return (
         <div key={id} className="rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 space-y-3">
@@ -241,7 +284,20 @@ export function WidgetsPanel({
               {featuredPuzzle.rating} Elo · {featuredPuzzle.theme}
             </span>
           </div>
-          <div className="text-xs font-semibold text-[#C9D1D9]">{featuredPuzzle.title}</div>
+          <div className="flex items-center gap-3">
+            <MiniPuzzleBoard
+              fen={featuredPuzzle.fen}
+              boardTheme={settings.boardTheme}
+              pieceStyle={settings.pieceStyle}
+              sizeClass="w-20 h-20"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-xs font-semibold text-[#C9D1D9] leading-snug">{featuredPuzzle.title}</div>
+              <div className="text-[11px] font-mono text-[#FB923C] tabular-nums">
+                {featuredPuzzle.rating} Elo · {featuredPuzzle.theme}
+              </div>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -399,7 +455,7 @@ export function WidgetsPanel({
         aria-label="ChessEon interactive widgets"
         className="relative z-10 w-full max-w-md bg-[#131820] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6] animate-drawer-in"
       >
-        <div className="px-5 py-4 border-b border-[#242B35] flex items-center justify-between shrink-0 gap-2">
+        <div className="px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-4 border-b border-[#242B35] flex items-center justify-between shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <LayoutGrid className="w-5 h-5 text-[#FACC15] shrink-0" />
             <div className="min-w-0">
@@ -436,7 +492,18 @@ export function WidgetsPanel({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4">
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('home');
+              onClose();
+            }}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#2A210D] hover:bg-[#3A2E14] border border-[#D4A135]/60 text-[#FACC15] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            Open Full Home Screen Widgets & Post Notifs
+          </button>
           {customizing && (
             <div className="rounded-xl border border-[#D4A135]/60 bg-[#2A210D]/40 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">

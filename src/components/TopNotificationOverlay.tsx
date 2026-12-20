@@ -155,7 +155,7 @@ export function TopNotificationOverlay({
     <div
       aria-live="polite"
       aria-atomic="false"
-      className="fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-[120] w-[min(94vw,440px)] flex flex-col gap-2 pointer-events-none"
+      className="fixed top-[max(0.75rem,env(safe-area-inset-top))] sm:top-4 left-1/2 -translate-x-1/2 z-[120] w-[min(94vw,440px)] flex flex-col gap-2 pointer-events-none"
     >
       {toasts.map((notice) => {
         const tone = getNoticeTone(notice.kind);
@@ -257,7 +257,7 @@ export function NotificationCenterPopover({
       <div
         role="dialog"
         aria-label="Notifications"
-        className="fixed sm:absolute right-2 sm:right-0 top-13 sm:top-full sm:mt-2 z-[95] w-[min(94vw,360px)] rounded-xl bg-[#131820] border border-[#2A323D] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.75)] overflow-hidden animate-popover-in"
+        className="fixed sm:absolute right-2 sm:right-0 top-[calc(3.6rem+env(safe-area-inset-top))] sm:top-full sm:mt-2 z-[95] w-[min(94vw,360px)] rounded-xl bg-[#131820] border border-[#2A323D] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.75)] overflow-hidden animate-popover-in"
       >
         <div className="px-3.5 py-2.5 border-b border-[#242B35] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

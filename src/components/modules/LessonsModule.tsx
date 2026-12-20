@@ -12,15 +12,25 @@ import {
   Lock,
   Play,
   RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Target,
   Timer,
   Unlock,
+  X,
 } from 'lucide-react';
 import {CHESS_LESSONS, TACTIC_PATTERNS_20, type TacticPatternLesson} from '../../catalog/lessons';
 import type {BoardArrow, ChessLesson, ChessSettings} from '../../types/chess';
 import {notifyApp} from '../../utils/appNotify';
+import {
+  buildPersonalizedLessonPlan,
+  saveQuizDetailLocal,
+  type QuizResultSummary,
+} from '../../utils/quizPersonalization';
 import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
+import {PlacementQuiz} from '../PlacementQuiz';
 
 const TACTICS_20_STORAGE_KEY = 'chess_tactics_20_learned_v1';
 
@@ -291,21 +301,40 @@ interface LessonRowGroup {
 interface LessonsModuleProps {
   settings: ChessSettings;
   completedLessons: string[];
+  masteryMap?: Record<string, number>;
+  playerElo?: number;
+  userUid?: string;
   onCompleteLesson: (lessonId: string) => void;
+  onSaveQuizResult?: (summary: QuizResultSummary) => void;
   onOpenCheckmates?: () => void;
 }
 
 export function LessonsModule({
   settings,
   completedLessons,
+  masteryMap = {},
+  playerElo = 600,
+  userUid,
   onCompleteLesson,
+  onSaveQuizResult,
   onOpenCheckmates,
 }: LessonsModuleProps) {
   const [tab, setTab] = useState<'path' | 'tactics20' | 'basics' | 'vision'>('path');
   const [freeBrowseMode, setFreeBrowseMode] = useState(true);
+  const [showQuizModal, setShowQuizModal] = useState(false);
 
   // 20 Tactical Patterns State
   const [learnedTactics, setLearnedTactics] = useState<string[]>(() => loadLearnedTactics());
+
+  // Personalized study plan derived from synced quiz profile + completed progress
+  const personalizedPlan = useMemo(
+    () => buildPersonalizedLessonPlan(masteryMap, completedLessons, learnedTactics, playerElo),
+    [completedLessons, learnedTactics, masteryMap, playerElo],
+  );
+  const recommendedLessonIds = useMemo(
+    () => new Set(personalizedPlan.recommendedLessons.filter((r) => !r.completed).slice(0, 3).map((r) => r.lesson.id)),
+    [personalizedPlan.recommendedLessons],
+  );
   const [activeTacticIdx, setActiveTacticIdx] = useState(0);
   const activeTactic: TacticPatternLesson =
     TACTIC_PATTERNS_20[activeTacticIdx] ?? TACTIC_PATTERNS_20[0];
@@ -526,8 +555,14 @@ export function LessonsModule({
     [completedLessons, freeBrowseMode],
   );
 
-  // Interactive Lesson Player State
-  const [lessonIdx, setLessonIdx] = useState(() => frontierIdx);
+  // Interactive Lesson Player State (defaults to top personalized lesson when quiz exists)
+  const [lessonIdx, setLessonIdx] = useState(() => {
+    if (personalizedPlan.hasQuiz) {
+      const topRec = personalizedPlan.recommendedLessons.find((r) => !r.completed);
+      if (topRec) return topRec.lessonIndex;
+    }
+    return frontierIdx;
+  });
   const [stepIdx, setStepIdx] = useState(0);
   const activeLesson = CHESS_LESSONS[lessonIdx] ?? CHESS_LESSONS[0];
   const activeStep = activeLesson.steps[stepIdx] ?? activeLesson.steps[0];
@@ -845,6 +880,198 @@ export function LessonsModule({
         </div>
       </div>
 
+      {/* Personalized Quiz Study Plan Banner */}
+      <div className="bg-[#161B22] border border-[#2A323D] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#FACC15]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{personalizedPlan.hasQuiz ? 'Personalized For You' : 'Diagnostic Calibration'}</span>
+              {personalizedPlan.hasQuiz && (
+                <span className="text-[#9BA6B2] normal-case tracking-normal">
+                  · {personalizedPlan.calibratedElo} Elo · {personalizedPlan.goalLabel}
+                </span>
+              )}
+            </div>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#F0F3F6] leading-snug">
+              {personalizedPlan.headline}
+            </h2>
+            <p className="text-xs text-[#9BA6B2] leading-relaxed max-w-2xl">
+              {personalizedPlan.summary}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowQuizModal(true)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#141005] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer touch-manipulation"
+          >
+            <Target className="w-4 h-4" />
+            {personalizedPlan.hasQuiz ? 'Retake 16-Puzzle Quiz' : 'Take 16-Puzzle Skill Quiz'}
+          </button>
+        </div>
+
+        {personalizedPlan.hasQuiz && (
+          <div className="space-y-3 pt-1">
+            {/* Compact 6-Domain Skill Meters */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {personalizedPlan.domainRows.map((row) => (
+                <div
+                  key={row.domain}
+                  className="p-2.5 rounded-xl bg-[#0D1117] border border-[#242B35] space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-bold">
+                    <span className="text-[#C9D1D9] truncate">{row.shortLabel}</span>
+                    <span className="font-mono tabular-nums" style={{color: row.accentColor}}>
+                      {row.quizScore}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[#1E242D] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(4, row.quizScore)}%`,
+                        backgroundColor: row.accentColor,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 text-[9px] font-semibold">
+                    {row.status === 'gap' ? (
+                      <span className="text-[#F87171] flex items-center gap-0.5 truncate">
+                        <ShieldAlert className="w-3 h-3 shrink-0" />
+                        Blind Spot
+                      </span>
+                    ) : row.status === 'needs-work' ? (
+                      <span className="text-[#FBBF24] truncate">Focus First</span>
+                    ) : row.status === 'hidden-strength' ? (
+                      <span className="text-[#38BDF8] truncate">Hidden Strength</span>
+                    ) : row.status === 'strong' ? (
+                      <span className="text-[#4ADE80] truncate">Strong</span>
+                    ) : (
+                      <span className="text-[#8B949E] truncate">Building</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Top 3 Recommended Lessons Quick Launch */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              {personalizedPlan.recommendedLessons.slice(0, 3).map((item, idx) => (
+                <button
+                  key={item.lesson.id}
+                  type="button"
+                  onClick={() => {
+                    setTab('path');
+                    selectLesson(item.lessonIndex);
+                  }}
+                  className="min-h-[68px] p-3 rounded-xl bg-[#0D1117] hover:bg-[#1C222B] border border-[#2A323D] hover:border-[#D4A135]/70 text-left flex items-start gap-2.5 cursor-pointer touch-manipulation"
+                >
+                  <div className="w-6 h-6 rounded-lg bg-[#2A2210] border border-[#D4A135]/60 text-[#FACC15] font-mono text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#F0F3F6] truncate">
+                        {item.lesson.title}
+                      </span>
+                      {item.completed && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-[#9BA6B2] leading-snug mt-0.5 line-clamp-2">
+                      {item.reason}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {personalizedPlan.showBasicsFirst && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#13222E] border border-[#38BDF8]/40 text-xs text-[#BAE6FD]">
+                <span>
+                  Tip: Start with our interactive Piece Rules & Special Moves sandbox to lock in fundamentals.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('basics');
+                    if (personalizedPlan.recommendedBasics[0]) {
+                      setSelectedBasicId(personalizedPlan.recommendedBasics[0]);
+                    }
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-[#38BDF8] text-[#082F49] text-[11px] font-extrabold cursor-pointer touch-manipulation"
+                >
+                  Open Rules Sandbox
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Full-Screen Responsive Skill Quiz Modal */}
+      {showQuizModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Adaptive Chess Placement & Lesson Quiz"
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm overflow-y-auto animate-backdrop-in"
+        >
+          <div className="min-h-dvh flex items-start sm:items-center justify-center p-2.5 sm:p-5 lg:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="w-full max-w-[1040px] rounded-2xl bg-[#161B22] border border-[#30363D] shadow-2xl p-4 sm:p-6 lg:p-8 space-y-4 animate-modal-in">
+              <div className="flex items-center justify-between gap-2 border-b border-[#242B35] pb-3">
+                <div>
+                  <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#F0F3F6]">
+                    Adaptive 16-Puzzle Skill Check
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-[#9BA6B2]">
+                    Re-calibrates your strengths and updates your personalized lesson order
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQuizModal(false)}
+                  aria-label="Close quiz"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#0D1117] hover:bg-[#21262D] border border-[#30363D] flex items-center justify-center text-[#9BA6B2] hover:text-white cursor-pointer touch-manipulation"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <PlacementQuiz
+                settings={settings}
+                busy={false}
+                backLabel="Cancel"
+                confirmLabel={(elo) => `Save ${elo} Elo Profile & Update My Lessons`}
+                onBackToDetails={() => setShowQuizModal(false)}
+                onCompleteQuiz={(summary) => {
+                  saveQuizDetailLocal(userUid, summary);
+                  onSaveQuizResult?.(summary);
+                  setShowQuizModal(false);
+                  const nextPlan = buildPersonalizedLessonPlan(
+                    {...masteryMap, ...summary.masteryPatch},
+                    completedLessons,
+                    learnedTactics,
+                    summary.calibratedElo,
+                  );
+                  const firstRec = nextPlan.recommendedLessons.find((r) => !r.completed);
+                  if (firstRec) {
+                    setTab('path');
+                    selectLesson(firstRec.lessonIndex);
+                  }
+                  notifyApp({
+                    kind: 'win',
+                    title: 'Lessons Personalized!',
+                    subtitle: `Calibrated at ${summary.calibratedElo} Elo · #1 Focus: ${nextPlan.focusDomains[0]?.label ?? 'Tactics'}.`,
+                  });
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {tab === 'path' ? (
         <div className="space-y-6">
           {/* Interactive Active Lesson Studio */}
@@ -1081,6 +1308,10 @@ export function LessonsModule({
                                   <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
                                 ) : !unlocked ? (
                                   <Lock className="w-3.5 h-3.5 text-[#6E7681] shrink-0" />
+                                ) : recommendedLessonIds.has(lesson.id) ? (
+                                  <span className="text-[10px] font-mono font-bold text-[#FACC15]">
+                                    FOR YOU
+                                  </span>
                                 ) : isNextFrontier ? (
                                   <span className="text-[10px] font-mono font-bold text-[#FACC15]">
                                     NEXT

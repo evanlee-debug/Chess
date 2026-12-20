@@ -1,6 +1,7 @@
 import type {PieceSymbol} from 'chess.js';
 
 export type NavModule =
+  | 'home'
   | 'online'
   | 'midgame'
   | 'otb'

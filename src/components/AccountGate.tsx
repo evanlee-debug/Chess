@@ -33,6 +33,10 @@ import type {
   ReligionId,
   UiThemeId,
 } from '../types/chess';
+import {
+  saveQuizDetailLocal,
+  type QuizResultSummary,
+} from '../utils/quizPersonalization';
 import {getReligionBrand, RELIGION_OPTIONS} from '../utils/religionBrand';
 import {PWAInstallButton} from './AndroidInstallCard';
 import {ChessComBrandLogo} from './ChessComIcons';
@@ -536,7 +540,7 @@ export function AccountGate({
     }
   };
 
-  const handleCompleteGoogleQuiz = async (startingElo: number) => {
+  const handleCompleteGoogleQuiz = async (summary: QuizResultSummary) => {
     if (!pendingGoogle) return;
     setErrorMsg(null);
     const cleanUser = sanitizeUsername(pendingGoogle.username);
@@ -555,7 +559,7 @@ export function AccountGate({
         username: cleanUser,
         displayName: pendingGoogle.displayName.trim() || cleanUser,
         avatarEmblem,
-        startingElo,
+        startingElo: summary.calibratedElo,
         guildMotto: guildMotto.trim() || 'Clarity guides every square.',
         settings: {
           ...defaultSettings,
@@ -563,9 +567,19 @@ export function AccountGate({
           uiTheme: starterTheme,
           pieceStyle,
         },
+        cloudSeed: {
+          masteryMap: summary.masteryPatch,
+        },
       });
       if (res.status === 'authenticated') {
-        onAuthenticated(res);
+        saveQuizDetailLocal(res.profile.uid, summary);
+        onAuthenticated({
+          ...res,
+          profile: {
+            ...res.profile,
+            masteryMap: {...(res.profile.masteryMap ?? {}), ...summary.masteryPatch},
+          },
+        });
       }
     } catch (err) {
       setErrorMsg(
@@ -593,12 +607,11 @@ export function AccountGate({
     setRegisterStep('quiz');
   };
 
-  const handleCompleteWithQuizElo = async (startingElo: number) => {
+  const handleCompleteWithQuizElo = async (summary: QuizResultSummary) => {
     setErrorMsg(null);
     const cleanUser = sanitizeUsername(username);
     const cleanDisplay = (displayName.trim() || cleanUser).slice(0, 40);
-    const derivedTier: ExperienceTier =
-      startingElo <= 250 ? 'beginner' : startingElo <= 550 ? 'club' : 'advanced';
+    const derivedTier: ExperienceTier = summary.derivedTier;
 
     setBusy(true);
     try {
@@ -608,7 +621,7 @@ export function AccountGate({
         displayName: cleanDisplay,
         avatarEmblem,
         experienceTier: derivedTier,
-        startingElo,
+        startingElo: summary.calibratedElo,
         guildMotto: guildMotto.trim() || 'Clarity guides every square.',
         settings: {
           ...defaultSettings,
@@ -616,8 +629,16 @@ export function AccountGate({
           uiTheme: starterTheme,
           pieceStyle,
         },
+        masteryMap: summary.masteryPatch,
       });
-      onAuthenticated(session);
+      saveQuizDetailLocal(session.profile.uid, summary);
+      onAuthenticated({
+        ...session,
+        profile: {
+          ...session.profile,
+          masteryMap: {...(session.profile.masteryMap ?? {}), ...summary.masteryPatch},
+        },
+      });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to create your account right now.',
@@ -652,10 +673,11 @@ export function AccountGate({
   };
 
   const files = 'abcdefgh';
+  const isQuizFocus = Boolean(pendingGoogle) || (mode === 'register' && registerStep === 'quiz');
 
   return (
     <div
-      className="min-h-dvh text-[#F5F3EE] flex flex-col justify-between relative overflow-hidden"
+      className="min-h-dvh text-[#F5F3EE] flex flex-col justify-between relative overflow-x-hidden"
       style={{
         background:
           'radial-gradient(1100px 580px at 15% 10%, rgba(212, 161, 53, 0.18), transparent 60%), radial-gradient(880px 520px at 88% 88%, rgba(212, 161, 53, 0.10), transparent 58%), linear-gradient(180deg, #161411 0%, #0D0C0A 100%)',
@@ -672,8 +694,120 @@ export function AccountGate({
         }}
       />
 
-      {/* Main Split Showcase & Auth Surface */}
-      <div className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-10">
+      {/* Main Split Showcase & Auth Surface (expands full width during Skill Quiz for tablets/PC/phones) */}
+      <div className="relative z-10 flex-1 flex items-center justify-center px-3 sm:px-6 lg:px-10 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {isQuizFocus ? (
+          <div className="w-full max-w-[1040px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-[#3B3429] bg-[#191714]/95 backdrop-blur-md shadow-[0_38px_110px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(246,213,119,0.16)] animate-panel-in p-4 sm:p-7 lg:p-9 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2E2921] pb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <ChessComBrandLogo uiTheme={starterTheme} religion={starterReligion} />
+              </div>
+              <div className="text-right">
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#FCFBF7] leading-tight">
+                  {pendingGoogle ? 'Finish Google Setup' : 'Adaptive Placement & Lesson Quiz'}
+                </h2>
+                <p className="text-[11px] sm:text-xs text-[#9E988E]">
+                  16 adaptive puzzles + quick self-check · Calibrates 100–2000 Elo & tailors lessons
+                </p>
+              </div>
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#2D1719] border border-[#EF4444]/50 text-xs text-[#FCA5A5] leading-relaxed"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            {pendingGoogle ? (
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-xl bg-[#13110F] border border-[#2E2922] space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#22C55E] flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4" />
+                      Connected with Google
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingGoogle(null);
+                        setErrorMsg(null);
+                      }}
+                      className="text-[11px] text-[#9E988E] hover:text-white underline cursor-pointer touch-manipulation"
+                    >
+                      Switch Account
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-[#A5A096]">Username</label>
+                      <input
+                        type="text"
+                        value={pendingGoogle.username}
+                        onChange={(e) =>
+                          setPendingGoogle((prev) =>
+                            prev ? {...prev, username: sanitizeUsername(e.target.value)} : null,
+                          )
+                        }
+                        maxLength={24}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs font-mono text-[#FBF9F4]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-[#A5A096]">
+                        Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={pendingGoogle.displayName}
+                        onChange={(e) =>
+                          setPendingGoogle((prev) =>
+                            prev ? {...prev, displayName: e.target.value} : null,
+                          )
+                        }
+                        maxLength={40}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-[#1B1916] border border-[#353028] text-xs text-[#FBF9F4]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <PlacementQuiz
+                  settings={{
+                    ...defaultSettings,
+                    religion: starterReligion,
+                    uiTheme: starterTheme,
+                    pieceStyle,
+                  }}
+                  busy={busy}
+                  backLabel="Switch Account"
+                  confirmLabel={(elo) => `Finish Google Setup at ${elo} Elo`}
+                  onBackToDetails={() => setPendingGoogle(null)}
+                  onCompleteQuiz={handleCompleteGoogleQuiz}
+                />
+              </div>
+            ) : (
+              <PlacementQuiz
+                settings={{
+                  ...defaultSettings,
+                  religion: starterReligion,
+                  uiTheme: starterTheme,
+                  pieceStyle,
+                }}
+                busy={busy}
+                backLabel="Edit Account"
+                confirmLabel={(elo) => `Create Account & Start at ${elo} Elo`}
+                onBackToDetails={() => {
+                  setRegisterStep('details');
+                  setErrorMsg(null);
+                }}
+                onCompleteQuiz={handleCompleteWithQuizElo}
+              />
+            )}
+          </div>
+        ) : (
         <div className="w-full max-w-[1120px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] overflow-hidden border border-[#3B3429] bg-[#191714]/95 backdrop-blur-md shadow-[0_38px_110px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(246,213,119,0.16)] animate-panel-in">
           {/* LEFT: Live Classic Masterpiece Stage */}
           <div className="lg:col-span-6 relative bg-gradient-to-b from-[#151310] via-[#12100D] to-[#0F0E0B] border-b lg:border-b-0 lg:border-r border-[#2E2921] p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-7">
@@ -1381,7 +1515,7 @@ export function AccountGate({
                       </button>
 
                       <p className="text-[11px] text-center text-[#787268]">
-                        Step 1 of 2 · Next: 6 quick puzzles to set your 100–700 Elo
+                        Step 1 of 2 · Next: 16 adaptive puzzles + self-check to personalize your Elo & lessons
                       </p>
                     </form>
                   )}
@@ -1399,6 +1533,7 @@ export function AccountGate({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

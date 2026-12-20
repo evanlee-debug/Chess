@@ -1,8 +1,11 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowLeftRight,
+  BookOpen,
   Compass,
   CornerDownLeft,
   Eye,
+  Keyboard,
   LayoutGrid,
   Search,
   Settings,
@@ -22,7 +25,7 @@ interface PaletteAction {
   subtitle: string;
   keywords?: string;
   badge?: string;
-  icon: 'nav' | 'bot' | 'eco' | 'settings' | 'widgets' | 'zen' | 'midgame';
+  icon: 'nav' | 'bot' | 'eco' | 'settings' | 'widgets' | 'zen' | 'midgame' | 'shortcuts' | 'flip' | 'learn';
   navId?: NavModule;
   run: () => void;
 }
@@ -36,6 +39,8 @@ export interface CommandPaletteProps {
   onChallengeBot: (botId: string) => void;
   onOpenSettings: () => void;
   onOpenWidgets: () => void;
+  onOpenShortcuts: () => void;
+  onFlipBoard: () => void;
   onToggleZen: () => void;
 }
 
@@ -48,6 +53,8 @@ export function CommandPalette({
   onChallengeBot,
   onOpenSettings,
   onOpenWidgets,
+  onOpenShortcuts,
+  onFlipBoard,
   onToggleZen,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
@@ -106,6 +113,35 @@ export function CommandPalette({
         icon: 'midgame',
         run: () => onNavigate('midgame'),
       },
+      {
+        id: 'qa-learn-quiz',
+        group: 'Quick Actions',
+        title: 'Personalized Lessons & 16-Puzzle Quiz',
+        subtitle: 'Adaptive study plan built from your diagnostic results',
+        keywords: 'quiz placement personalized lessons study plan learn test',
+        icon: 'learn',
+        run: () => onNavigate('lessons'),
+      },
+      {
+        id: 'qa-flip',
+        group: 'Quick Actions',
+        title: 'Flip Board Orientation',
+        subtitle: 'Switch perspective between White and Black',
+        keywords: 'flip rotate perspective white black board F',
+        badge: 'F',
+        icon: 'flip',
+        run: onFlipBoard,
+      },
+      {
+        id: 'qa-shortcuts',
+        group: 'Quick Actions',
+        title: 'Shortcuts & Device Guide',
+        subtitle: 'PC keys, iPhone/iPad & Android tablet touch controls',
+        keywords: 'shortcuts keyboard help guide tablet phone ipad android apple ?',
+        badge: '?',
+        icon: 'shortcuts',
+        run: onOpenShortcuts,
+      },
     ];
 
     const botActions: PaletteAction[] = PRESET_BOTS.slice(0, 60).map((bot) => ({
@@ -131,7 +167,7 @@ export function CommandPalette({
     }));
 
     return [...quickActions, ...navActions, ...botActions, ...ecoActions];
-  }, [navItems, onChallengeBot, onNavigate, onOpenSettings, onOpenWidgets, onToggleZen, zenMode]);
+  }, [navItems, onChallengeBot, onFlipBoard, onNavigate, onOpenSettings, onOpenShortcuts, onOpenWidgets, onToggleZen, zenMode]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -216,12 +252,15 @@ export function CommandPalette({
     if (action.icon === 'zen') return <Eye className="w-4 h-4 text-[#38BDF8] shrink-0" />;
     if (action.icon === 'midgame') return <Swords className="w-4 h-4 text-[#22C55E] shrink-0" />;
     if (action.icon === 'eco') return <Compass className="w-4 h-4 text-[#D4A135] shrink-0" />;
+    if (action.icon === 'shortcuts') return <Keyboard className="w-4 h-4 text-[#FACC15] shrink-0" />;
+    if (action.icon === 'flip') return <ArrowLeftRight className="w-4 h-4 text-[#38BDF8] shrink-0" />;
+    if (action.icon === 'learn') return <BookOpen className="w-4 h-4 text-[#FACC15] shrink-0" />;
     return <User className="w-4 h-4 text-[#C9D1D9] shrink-0" />;
   };
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-[70] flex items-start justify-center pt-[max(1.25rem,env(safe-area-inset-top))] sm:pt-[10vh] px-3 sm:px-4"
       role="dialog"
       aria-modal="true"
       aria-label="Quick command palette"

@@ -489,7 +489,8 @@ export function CommunityModule({
   const drawPct = totalGames > 0 ? Math.round((computedRecord.draws / totalGames) * 100) : 0;
   const lossPct = totalGames > 0 ? Math.max(0, 100 - winPct - drawPct) : 0;
   const masteredOpeningsCount = useMemo(
-    () => Object.values(masteryMap).filter((v) => v >= 100).length,
+    () =>
+      Object.entries(masteryMap).filter(([k, v]) => !k.startsWith('quiz_') && v >= 100).length,
     [masteryMap],
   );
   const trainingStats = useMemo(() => loadTrainingStats(), [subTab]);

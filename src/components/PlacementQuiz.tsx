@@ -1,419 +1,117 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Chess, type PieceSymbol, type Square} from 'chess.js';
 import {
   ArrowLeft,
   ArrowRight,
   Award,
   CheckCircle2,
+  Compass,
+  Eye,
+  GraduationCap,
   HelpCircle,
+  Lightbulb,
   RotateCcw,
-  Shuffle,
+  ShieldAlert,
   Sparkles,
+  Target,
   Undo2,
   XCircle,
 } from 'lucide-react';
+import {
+  QUIZ_LENGTH,
+  SELF_CHECK_CONCEPTS,
+  pickNextAdaptiveQuestion,
+  type PlacementQuestion,
+} from '../catalog/placementQuiz';
 import type {ChessSettings} from '../types/chess';
+import {
+  ALL_QUIZ_DOMAINS,
+  QUIZ_DOMAIN_META,
+  QUIZ_GOAL_OPTIONS,
+  blendBoardAndSelfElo,
+  buildPersonalizedLessonPlan,
+  buildQuizMasteryPatch,
+  computeAdaptiveEloStep,
+  eloToExperienceTier,
+  getPlacementRankLabel,
+  type QuizGoalId,
+  type QuizQuestionOutcome,
+  type QuizResultSummary,
+  type QuizSkillDomain,
+  type SelfConfidence,
+  type SelfExperienceLevel,
+} from '../utils/quizPersonalization';
+import {playChessSound} from '../utils/sound';
 import {InteractiveChessboard} from './InteractiveChessboard';
 
-interface QuizQuestion {
-  id: string;
-  tier: 1 | 2 | 3 | 4;
-  eloPoints: number;
-  badge: string;
-  title: string;
-  prompt: string;
-  fen: string;
-  from: Square;
-  to: Square;
-  promotion?: PieceSymbol;
-  wrongHint: string;
-  successNote: string;
-  requireMate?: boolean;
-}
+const MAX_TAKEBACKS = 3;
+const INITIAL_ELO_ESTIMATE = 820;
 
-const QUIZ_BANK: QuizQuestion[] = [
-  // === TIER 1: Fundamentals (+120 Elo each) ===
-  {
-    id: 't1-rook-cap',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · Rook Lines',
-    title: 'File Capture',
-    prompt: 'Rooks sweep open files and ranks. Capture the undefended black pawn cleanly.',
-    fen: '4k3/3p4/8/8/3R4/8/8/4K3 w - - 0 1',
-    from: 'd4',
-    to: 'd7',
-    wrongHint: 'Slide your d4 Rook straight north along the d-file to d7.',
-    successNote: 'Clean file control! Rooks belong on open central files.',
-  },
-  {
-    id: 't1-bishop-cap',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · Bishop Snipers',
-    title: 'Long Diagonal Strike',
-    prompt: 'Bishops cut across same-colored diagonals. Capture the loose black knight!',
-    fen: '4k3/8/8/6n1/8/8/8/2B1K3 w - - 0 1',
-    from: 'c1',
-    to: 'g5',
-    wrongHint: 'Follow the dark diagonal up and right from c1 to take on g5.',
-    successNote: 'Sharp vision along the long diagonal!',
-  },
-  {
-    id: 't1-knight-hop',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · Knight Leaps',
-    title: 'Jump Over Pawns',
-    prompt: 'Knights are the only pieces that leap over pawns. Snatch the black Queen!',
-    fen: '4k3/8/8/8/8/5q2/5PPP/4K1N1 w - - 0 1',
-    from: 'g1',
-    to: 'f3',
-    wrongHint: 'Jump in a 2-by-1 L-shape from g1 right over f2 to capture on f3.',
-    successNote: 'Great knight leap! Always watch out for hidden L-shape jumps.',
-  },
-  {
-    id: 't1-pawn-diag',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · Pawn Rule',
-    title: 'Diagonal Pawn Capture',
-    prompt: 'Pawns step straight forward, but capture 1 square diagonally. Take the center pawn!',
-    fen: '4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1',
-    from: 'e4',
-    to: 'd5',
-    wrongHint: 'Step 1 square diagonally forward-left from e4 onto d5.',
-    successNote: 'Spot on—forward to march, diagonal to strike!',
-  },
-  {
-    id: 't1-en-passant',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · Special Rule',
-    title: 'En Passant Capture',
-    prompt: 'Black just leaped d7–d5 past your e5 pawn! Capture en passant before it is too late.',
-    fen: '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1',
-    from: 'e5',
-    to: 'd6',
-    wrongHint: 'Move your e5 pawn diagonally onto the empty d6 square right behind Black’s pawn.',
-    successNote: 'Nice En Passant reflex! You get only one turn to take en passant.',
-  },
-  {
-    id: 't1-castle-oo',
-    tier: 1,
-    eloPoints: 120,
-    badge: 'Tier 1 · King Safety',
-    title: 'Castle to Safety',
-    prompt: 'Both minor pieces are developed. Tuck your King safely behind pawns with O-O!',
-    fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
-    from: 'e1',
-    to: 'g1',
-    wrongHint: 'Move your White King two squares right toward the Rook (e1 to g1) to castle.',
-    successNote: 'King tucked safely and Rook activated cleanly!',
-  },
-
-  // === TIER 2: Core Mates & Forks (+160 Elo each) ===
-  {
-    id: 't2-backrank',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Back-Rank Mate',
-    title: 'Corridor Execution',
-    prompt: 'Black’s pawns trap their own King on rank 8. Deliver instant checkmate in 1!',
-    fen: '6k1/5ppp/8/8/8/4Q3/5PPP/6K1 w - - 0 1',
-    from: 'e3',
-    to: 'e8',
-    requireMate: true,
-    wrongHint: 'Launch your Queen down the open e-file straight onto e8!',
-    successNote: 'Back-rank checkmate! Always check whether a King has a loft square.',
-  },
-  {
-    id: 't2-scholar',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Battery Strike',
-    title: 'Target Weak f7',
-    prompt: 'Your c4 Bishop shields f7—find Checkmate in 1!',
-    fen: 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
-    from: 'f3',
-    to: 'f7',
-    requireMate: true,
-    wrongHint: 'Fly your f3 Queen onto the unprotected f7 square protected by your c4 Bishop.',
-    successNote: 'Clean battery checkmate on f7!',
-  },
-  {
-    id: 't2-royal-fork',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Double Attack',
-    title: 'C7 Royal Fork',
-    prompt: 'Find the single knight jump attacking Black’s King and corner Rook simultaneously!',
-    fen: 'r3k2r/pppq1ppp/2n5/3N4/8/8/PPPP1PPP/R1BQK2R w KQkq - 0 1',
-    from: 'd5',
-    to: 'c7',
-    wrongHint: 'Leap from d5 onto c7 with check—forking e8 King and a8 Rook!',
-    successNote: 'Crisp fork winning a full corner Rook!',
-  },
-  {
-    id: 't2-smothered',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Knight Trap',
-    title: 'Philidor Smothered Mate',
-    prompt: 'Black’s own pieces box in the corner King. Deliver Knight checkmate in 1 move!',
-    fen: '6rk/6pp/8/4N3/8/8/8/6K1 w - - 0 1',
-    from: 'e5',
-    to: 'f7',
-    requireMate: true,
-    wrongHint: 'No piece can block a Knight check—leap e5 to f7!',
-    successNote: 'Textbook smothered mate!',
-  },
-  {
-    id: 't2-double-rook',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Heavy Battery',
-    title: 'Crash Through d8',
-    prompt: 'Break through Black’s lonely back-rank defender with checkmate in 1!',
-    fen: '3r2k1/5ppp/8/8/8/8/3Q1PPP/3R2K1 w - - 0 1',
-    from: 'd2',
-    to: 'd8',
-    requireMate: true,
-    wrongHint: 'Capture on d8 with your Queen—your d1 Rook backs her up completely.',
-    successNote: 'Queen + Rook batteries crush single defenders!',
-  },
-  {
-    id: 't2-pin-win',
-    tier: 2,
-    eloPoints: 160,
-    badge: 'Tier 2 · Absolute Pin',
-    title: 'Strike the Pinned Rook',
-    prompt: 'Black’s rook cannot move off the e-file without exposing its King. Win it with check!',
-    fen: '4k3/4r3/8/8/8/8/4R3/4K3 w - - 0 1',
-    from: 'e2',
-    to: 'e7',
-    wrongHint: 'Slide up the e-file to take the frozen rook on e7.',
-    successNote: 'Pins freeze defenders solid!',
-  },
-
-  // === TIER 3: Club-Advanced Tactics (+200 Elo each) ===
-  {
-    id: 't3-skewer',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Line Skewer',
-    title: '7th Rank King-Rook Skewer',
-    prompt: 'Force the Black King off the 7th rank so its Rook behind it falls!',
-    fen: '8/3k3r/8/8/8/8/8/R5K1 w - - 0 1',
-    from: 'a1',
-    to: 'a7',
-    wrongHint: 'Climb from a1 up to a7 checking the King straight through to the h7 Rook!',
-    successNote: 'Clean skewer—win the full Rook next move!',
-  },
-  {
-    id: 't3-disc-queen',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Discovered Check',
-    title: 'Unmask Check & Grab Queen',
-    prompt: 'Your e4 Knight blocks your Rook’s check—snatch Black’s loose Queen with tempo!',
-    fen: '4k3/8/8/2q5/4N3/8/4R3/7K w - - 0 1',
-    from: 'e4',
-    to: 'c5',
-    wrongHint: 'Capture c5 with your Knight—revealing discovered check from Re2!',
-    successNote: 'Deadly discovered check winning the whole Queen!',
-  },
-  {
-    id: 't3-fried-liver',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Italian Sacrifice',
-    title: 'Fried Liver Opening Blow',
-    prompt: 'Unleash the famous f7 sacrifice to drag Black’s King out into the open!',
-    fen: 'r1bqkb1r/pppp1ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6',
-    from: 'g5',
-    to: 'f7',
-    wrongHint: 'Sacrifice the g5 Knight straight onto f7 forking Queen and Rook!',
-    successNote: 'Textbook Fried Liver—after Kxf7 comes Qf3+ piling onto d5!',
-  },
-  {
-    id: 't3-alien-sac',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Cosmic Gambit',
-    title: 'Alien Gambit 6.Nxf7!!',
-    prompt: 'Black tried kicking your g5 Knight out of the Caro-Kann. Detonate the Alien Gambit!',
-    fen: 'r1bqkb1r/pp1npppp/2p2n2/6N1/3P4/8/PPP2PPP/R1BQKBNR w KQkq - 2 6',
-    from: 'g5',
-    to: 'f7',
-    wrongHint: 'Strike f7 with your g5 Knight—ripping open the entire Black kingside!',
-    successNote: '6.Nxf7!! Cosmic initiative unlocked!',
-  },
-  {
-    id: 't3-englund-fork',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Black Triple Fork',
-    title: 'Englund Counter-Check',
-    prompt: 'Playing Black—check White’s King while hitting both b2 and the undefended f4 Bishop!',
-    fen: 'rnb1kbnr/ppppqppp/2n5/4P3/5B2/5N2/PPP1PPPP/RN1QKB1R b KQkq - 2 4',
-    from: 'e7',
-    to: 'b4',
-    wrongHint: 'Swing your e7 Queen onto b4 giving check and threatening both b2 and f4!',
-    successNote: 'Triple fork! Notice you spotted threats from Black’s side cleanly too.',
-  },
-  {
-    id: 't3-arabian',
-    tier: 3,
-    eloPoints: 200,
-    badge: 'Tier 3 · Arabian Mate',
-    title: 'Rook & Knight Corner Trap',
-    prompt: 'Coordinate Rook + Knight against the cornered King for Checkmate in 1!',
-    fen: '7k/7p/5N2/8/8/8/6R1/6K1 w - - 0 1',
-    from: 'g2',
-    to: 'g8',
-    requireMate: true,
-    wrongHint: 'Slide your Rook up to g8—your f6 Knight guards g8 and seals h7!',
-    successNote: 'Classic Arabian Mate mastery!',
-  },
-
-  // === TIER 4: Master Combinations → up to 1500 Elo (+220 Elo each) ===
-  {
-    id: 't4-boden',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · 1500 Challenge',
-    title: 'Boden’s Twin-Bishop Criss-Cross',
-    prompt: 'Find Checkmate in 1 using your pair of Bishops cutting across opposing diagonals!',
-    fen: '2kr4/3p4/8/8/8/6B1/8/5B1K w - - 0 1',
-    from: 'f1',
-    to: 'a6',
-    requireMate: true,
-    wrongHint: 'Slice your f1 Bishop onto a6 while your g3 Bishop seals b8!',
-    successNote: 'Brilliant Boden’s Mate—dual bishops slice boards apart!',
-  },
-  {
-    id: 't4-anastasia',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · 1500 Challenge',
-    title: 'Anastasia’s Rook Sacrifice',
-    prompt: 'Your e7 Knight guards both g8 and g6. Deliver a ruthless Checkmate in 1!',
-    fen: '7k/4N1pp/6P1/8/8/7R/8/6K1 w - - 0 1',
-    from: 'h3',
-    to: 'h7',
-    requireMate: true,
-    wrongHint: 'Capture h7 directly with your Rook—Knight e7 seals every flight square!',
-    successNote: 'Master-level Anastasia’s Mate!',
-  },
-  {
-    id: 't4-opera',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · 1500 Challenge',
-    title: 'Morphy’s Opera Mate',
-    prompt: 'Channel Paul Morphy’s 1858 Paris Opera masterpiece for Checkmate in 1!',
-    fen: '3rkb2/5p2/8/6B1/8/8/8/3R2K1 w - - 0 1',
-    from: 'd1',
-    to: 'd8',
-    requireMate: true,
-    wrongHint: 'Smash through d8 with your Rook—the g5 Bishop covers both d8 and e7!',
-    successNote: 'Clean historical Opera Mate finish!',
-  },
-  {
-    id: 't4-underpromo',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · Master Underpromotion',
-    title: 'Promote to a Knight for Mate!',
-    prompt: 'A Queen fails here—underpromote on f8 to a Knight for instant Checkmate!',
-    fen: '6nr/5Ppk/8/6K1/8/8/8/8 w - - 0 1',
-    from: 'f7',
-    to: 'f8',
-    promotion: 'n',
-    requireMate: true,
-    wrongHint: 'Push f7 to f8 and choose KNIGHT in the promotion picker for instant checkmate!',
-    successNote: 'Grandmaster alertness! Underpromotions win when Queens cannot!',
-  },
-  {
-    id: 't4-philidor-q',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · Decoy Sacrifice',
-    title: 'Force the Smothered Corner',
-    prompt: 'Start Philidor’s famous forcing decoy sacrifice on move 1 to set up Nf7# next!',
-    fen: '5r1k/6pp/7N/8/8/8/Q7/6K1 w - - 0 1',
-    from: 'a2',
-    to: 'g8',
-    wrongHint: 'Sacrifice your Queen on g8 (`Qg8+`)—King cannot capture because Nh6 guards g8!',
-    successNote: 'Forcing 1.Qg8+ Rxg8 2.Nf7# mastery!',
-  },
-  {
-    id: 't4-deflect',
-    tier: 4,
-    eloPoints: 220,
-    badge: 'Tier 4 · Back-Rank Deflection',
-    title: 'Overload the Guard',
-    prompt: 'Black’s c8 Rook guards rank 8. Play the forcing decoy sacrifice to overload it!',
-    fen: '2r3k1/5ppp/8/8/8/3Q4/5PPP/3R2K1 w - - 0 1',
-    from: 'd3',
-    to: 'd8',
-    wrongHint: 'Infiltrate with 1.Qd8+! After 1...Rxd8 comes 2.Rxd8#!',
-    successNote: 'Surgical deflection tactic—master-class calculation!',
-  },
+const EXPERIENCE_OPTIONS: Array<{
+  id: SelfExperienceLevel;
+  label: string;
+  desc: string;
+}> = [
+  {id: 'new', label: 'Brand New', desc: 'Still learning rules & piece moves'},
+  {id: 'casual', label: 'Casual', desc: 'Played games with friends or apps'},
+  {id: 'club', label: 'Club Player', desc: 'Know openings, mates & basic tactics'},
+  {id: 'experienced', label: 'Experienced', desc: 'Comfortable in competitive games'},
 ];
 
-function sampleRandomQuestions(): QuizQuestion[] {
-  const picked: QuizQuestion[] = [];
-  for (const tier of [1, 2, 3, 4] as const) {
-    const pool = [...QUIZ_BANK.filter((q) => q.tier === tier)];
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-    picked.push(...pool.slice(0, 2));
-  }
-  return picked;
+const DEFAULT_CONFIDENCE: Record<QuizSkillDomain, SelfConfidence> = {
+  rules: 'learning',
+  mates: 'learning',
+  tactics: 'learning',
+  defense: 'learning',
+  openings: 'learning',
+  endgames: 'learning',
+};
+
+function makeEmptyCounts(): Record<QuizSkillDomain, number> {
+  return {rules: 0, mates: 0, tactics: 0, defense: 0, openings: 0, endgames: 0};
 }
 
-const MAX_TAKEBACKS = 2;
+function deriveInitialExperience(boardElo: number): SelfExperienceLevel {
+  if (boardElo < 550) return 'new';
+  if (boardElo < 950) return 'casual';
+  if (boardElo < 1350) return 'club';
+  return 'experienced';
+}
 
-function getRankTitle(elo: number): {title: string; note: string} {
-  if (elo >= 1450) {
-    return {
-      title: 'Candidate Master Prodigy (1500 Cap)',
-      note: 'You conquered every tactical & endgame combination without breaking stride! Start right at top placement rank.',
-    };
+function deriveDomainScores(outcomes: QuizQuestionOutcome[]): {
+  scores: Record<QuizSkillDomain, number>;
+  counts: Record<QuizSkillDomain, number>;
+} {
+  const sums = makeEmptyCounts();
+  const counts = makeEmptyCounts();
+  for (const o of outcomes) {
+    sums[o.domain] += o.score;
+    counts[o.domain] += 1;
   }
-  if (elo >= 1100) {
-    return {
-      title: 'Sharp Advanced Tactician',
-      note: 'Strong tactical vision across sacrifices, forks, skewers, and mating patterns.',
-    };
-  }
-  if (elo >= 700) {
-    return {
-      title: 'Solid Club Competitor',
-      note: 'Reliable fundamentals and tactical awareness. Ready to challenge intermediate bots & Chess.com clubs!',
-    };
-  }
-  if (elo >= 400) {
-    return {
-      title: 'Rising Apprentice',
-      note: 'You know piece rules and early tactics—use Coaches and the sequential Learn rows to surge past 1000 Elo.',
-    };
-  }
-  return {
-    title: 'Fresh Starter',
-    note: 'Awesome starting spot! Row 1 lessons and friendly 250–600 Elo bots will help you level up fast.',
+  const scores: Record<QuizSkillDomain, number> = {
+    rules: 50,
+    mates: 50,
+    tactics: 50,
+    defense: 50,
+    openings: 50,
+    endgames: 50,
   };
+  for (const domain of ALL_QUIZ_DOMAINS) {
+    if (counts[domain] > 0) {
+      scores[domain] = Math.round((sums[domain] / counts[domain]) * 100);
+    }
+  }
+  return {scores, counts};
 }
 
-interface PlacementQuizProps {
+export interface PlacementQuizProps {
   settings: ChessSettings;
   busy: boolean;
   onBackToDetails: () => void;
-  onCompleteQuiz: (startingElo: number) => void;
+  onCompleteQuiz: (summary: QuizResultSummary) => void;
+  backLabel?: string;
+  confirmLabel?: (elo: number) => string;
+  initialGoal?: QuizGoalId;
 }
 
 export function PlacementQuiz({
@@ -421,36 +119,61 @@ export function PlacementQuiz({
   busy,
   onBackToDetails,
   onCompleteQuiz,
+  backLabel = 'Back',
+  confirmLabel,
+  initialGoal = 'tactics',
 }: PlacementQuizProps) {
-  const [questions, setQuestions] = useState<QuizQuestion[]>(() => sampleRandomQuestions());
-  const [questionIdx, setQuestionIdx] = useState(0);
-  const [boardFen, setBoardFen] = useState(() => questions[0].fen);
-  const [lastMove, setLastMove] = useState<{from: string; to: string} | null>(null);
-  const [takebacksLeft, setTakebacksLeft] = useState(MAX_TAKEBACKS);
-  const [takebacksUsed, setTakebacksUsed] = useState(0);
-  const [attemptState, setAttemptState] = useState<'playing' | 'correct' | 'wrong'>('playing');
-  const [results, setResults] = useState<Array<'correct' | 'missed' | null>>(() =>
-    questions.map(() => null),
-  );
-  const [finished, setFinished] = useState(false);
+  const [phase, setPhase] = useState<'quiz' | 'selfcheck' | 'results'>('quiz');
 
-  const currentQuestion = questions[questionIdx];
+  // Adaptive quiz engine state
+  const [currentQuestion, setCurrentQuestion] = useState<PlacementQuestion>(() => {
+    const first = pickNextAdaptiveQuestion(INITIAL_ELO_ESTIMATE, new Set(), makeEmptyCounts());
+    return first!;
+  });
+  const [answeredIds, setAnsweredIds] = useState<Set<string>>(() => new Set());
+  const [domainCounts, setDomainCounts] = useState<Record<QuizSkillDomain, number>>(() =>
+    makeEmptyCounts(),
+  );
+  const [outcomes, setOutcomes] = useState<QuizQuestionOutcome[]>([]);
+  const [estimatedElo, setEstimatedElo] = useState<number>(INITIAL_ELO_ESTIMATE);
+
+  // Per-question board state
+  const [stepIdx, setStepIdx] = useState(0);
+  const [boardFen, setBoardFen] = useState(() => currentQuestion.fen);
+  const [lastMove, setLastMove] = useState<{from: string; to: string} | null>(null);
+  const [activePrompt, setActivePrompt] = useState(() => currentQuestion.prompt);
+  const [waitingReply, setWaitingReply] = useState(false);
+  const [attemptState, setAttemptState] = useState<'playing' | 'correct' | 'wrong' | 'revealed'>(
+    'playing',
+  );
+  const [wrongAttemptsThisQ, setWrongAttemptsThisQ] = useState(0);
+  const [usedHintThisQ, setUsedHintThisQ] = useState(false);
+  const [showHintBox, setShowHintBox] = useState(false);
+  const [takebacksLeft, setTakebacksLeft] = useState(MAX_TAKEBACKS);
+  const [solutionText, setSolutionText] = useState<string | null>(null);
+
+  // Post-quiz "What do you really know?" state
+  const [selfExperience, setSelfExperience] = useState<SelfExperienceLevel>('casual');
+  const [selfGoal, setSelfGoal] = useState<QuizGoalId>(initialGoal);
+  const [selfDomainConfidence, setSelfDomainConfidence] =
+    useState<Record<QuizSkillDomain, SelfConfidence>>(DEFAULT_CONFIDENCE);
+  const [familiarConcepts, setFamiliarConcepts] = useState<string[]>([]);
+
+  const replyTimerRef = useRef<number | null>(null);
+  const stageTopRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+    };
+  }, []);
+
   const turnSide = useMemo<'w' | 'b'>(
     () => (currentQuestion.fen.split(' ')[1] === 'b' ? 'b' : 'w'),
     [currentQuestion.fen],
   );
-
-  const solvedCount = useMemo(
-    () => results.filter((r) => r === 'correct').length,
-    [results],
-  );
-  const currentElo = useMemo(() => {
-    const gained = questions.reduce(
-      (sum, q, i) => (results[i] === 'correct' ? sum + q.eloPoints : sum),
-      100,
-    );
-    return Math.min(1500, gained);
-  }, [questions, results]);
 
   const quizBoardSettings = useMemo<ChessSettings>(
     () => ({
@@ -460,12 +183,126 @@ export function PlacementQuiz({
       liveEvalBar: false,
       rightClickDraw: false,
       autoQueen: false,
+      highlightLastMove: true,
+      highlightCheck: true,
     }),
     [settings],
   );
 
+  // Confidence margin tightens as more questions are answered
+  const confidenceMargin = useMemo(() => {
+    const n = outcomes.length;
+    return Math.max(70, Math.round(280 - n * 13));
+  }, [outcomes.length]);
+
+  const currentQNumber = Math.min(QUIZ_LENGTH, outcomes.length + 1);
+  const progressPct = Math.round((outcomes.length / QUIZ_LENGTH) * 100);
+
+  const recordOutcomeAndAdvance = (score: number, usedHint: boolean, wrongAttempts: number) => {
+    const nextIdx = outcomes.length;
+    const nextElo = computeAdaptiveEloStep(
+      estimatedElo,
+      currentQuestion.difficultyElo,
+      score,
+      nextIdx,
+    );
+
+    const newOutcome: QuizQuestionOutcome = {
+      questionId: currentQuestion.id,
+      title: currentQuestion.title,
+      domain: currentQuestion.domain,
+      difficultyElo: currentQuestion.difficultyElo,
+      score,
+      usedHint,
+      wrongAttempts,
+      ratingBefore: estimatedElo,
+      ratingAfter: nextElo,
+    };
+
+    const nextOutcomes = [...outcomes, newOutcome];
+    const nextAnswered = new Set(answeredIds);
+    nextAnswered.add(currentQuestion.id);
+    const nextCounts = {
+      ...domainCounts,
+      [currentQuestion.domain]: (domainCounts[currentQuestion.domain] ?? 0) + 1,
+    };
+
+    setOutcomes(nextOutcomes);
+    setAnsweredIds(nextAnswered);
+    setDomainCounts(nextCounts);
+    setEstimatedElo(nextElo);
+
+    if (nextOutcomes.length >= QUIZ_LENGTH) {
+      // Pre-fill self-check defaults honestly from board results
+      const {scores} = deriveDomainScores(nextOutcomes);
+      setSelfExperience(deriveInitialExperience(nextElo));
+      setSelfDomainConfidence({
+        rules: scores.rules >= 75 ? 'confident' : scores.rules >= 40 ? 'learning' : 'unsure',
+        mates: scores.mates >= 75 ? 'confident' : scores.mates >= 40 ? 'learning' : 'unsure',
+        tactics: scores.tactics >= 75 ? 'confident' : scores.tactics >= 40 ? 'learning' : 'unsure',
+        defense: scores.defense >= 75 ? 'confident' : scores.defense >= 40 ? 'learning' : 'unsure',
+        openings:
+          scores.openings >= 75 ? 'confident' : scores.openings >= 40 ? 'learning' : 'unsure',
+        endgames:
+          scores.endgames >= 75 ? 'confident' : scores.endgames >= 40 ? 'learning' : 'unsure',
+      });
+      setPhase('selfcheck');
+      stageTopRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      return;
+    }
+
+    const nextQ = pickNextAdaptiveQuestion(nextElo, nextAnswered, nextCounts);
+    if (!nextQ) {
+      setSelfExperience(deriveInitialExperience(nextElo));
+      setPhase('selfcheck');
+      return;
+    }
+
+    setCurrentQuestion(nextQ);
+    setStepIdx(0);
+    setBoardFen(nextQ.fen);
+    setLastMove(null);
+    setActivePrompt(nextQ.prompt);
+    setWaitingReply(false);
+    setAttemptState('playing');
+    setWrongAttemptsThisQ(0);
+    setUsedHintThisQ(false);
+    setShowHintBox(false);
+    setSolutionText(null);
+  };
+
+  const handleRestartQuiz = () => {
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    const emptyCounts = makeEmptyCounts();
+    const first = pickNextAdaptiveQuestion(INITIAL_ELO_ESTIMATE, new Set(), emptyCounts)!;
+    setPhase('quiz');
+    setCurrentQuestion(first);
+    setAnsweredIds(new Set());
+    setDomainCounts(emptyCounts);
+    setOutcomes([]);
+    setEstimatedElo(INITIAL_ELO_ESTIMATE);
+    setStepIdx(0);
+    setBoardFen(first.fen);
+    setLastMove(null);
+    setActivePrompt(first.prompt);
+    setWaitingReply(false);
+    setAttemptState('playing');
+    setWrongAttemptsThisQ(0);
+    setUsedHintThisQ(false);
+    setShowHintBox(false);
+    setTakebacksLeft(MAX_TAKEBACKS);
+    setSolutionText(null);
+    setFamiliarConcepts([]);
+  };
+
   const handleBoardMove = (move: {from: Square; to: Square; promotion?: PieceSymbol}): boolean => {
-    if (attemptState !== 'playing' || finished) return false;
+    if (attemptState !== 'playing' || waitingReply || phase !== 'quiz') return false;
+
+    const currentStep = currentQuestion.steps[stepIdx];
+    if (!currentStep) return false;
 
     try {
       const sim = new Chess(boardFen);
@@ -476,22 +313,59 @@ export function PlacementQuiz({
       });
       if (!played) return false;
 
-      const promoOk =
-        !currentQuestion.promotion || move.promotion === currentQuestion.promotion;
-      const isRightMove = currentQuestion.requireMate
-        ? sim.isCheckmate() ||
-          (move.from === currentQuestion.from && move.to === currentQuestion.to && promoOk)
-        : move.from === currentQuestion.from && move.to === currentQuestion.to && promoOk;
+      const isMateAccepted = Boolean(currentStep.acceptAnyMate && sim.isCheckmate());
+      // Compare sanitized SAN (handles check/mate symbols gracefully)
+      const norm = (s: string) => s.replace(/[+#!?]+$/g, '');
+      const isRightSan = currentStep.acceptedSan.some(
+        (san) => san === played.san || norm(san) === norm(played.san),
+      );
+      const isCorrectMove = isMateAccepted || isRightSan;
 
       setBoardFen(sim.fen());
       setLastMove({from: move.from, to: move.to});
 
-      if (isRightMove) {
-        setAttemptState('correct');
-        setResults((prev) => prev.map((r, i) => (i === questionIdx ? 'correct' : r)));
-      } else {
+      if (!isCorrectMove) {
+        playChessSound('wrong', settings);
+        setWrongAttemptsThisQ((n) => n + 1);
         setAttemptState('wrong');
+        return true;
       }
+
+      // Check if there is an automatic opponent reply and another player step
+      if (currentStep.replySan && stepIdx + 1 < currentQuestion.steps.length) {
+        playChessSound(played.captured ? 'capture' : 'move', settings);
+        setWaitingReply(true);
+        setActivePrompt(`Nice move (${played.san})! Watch the response…`);
+
+        const replySan = currentStep.replySan;
+        replyTimerRef.current = window.setTimeout(() => {
+          replyTimerRef.current = null;
+          try {
+            const afterReply = new Chess(sim.fen());
+            const replyMove = afterReply.move(replySan);
+            if (!replyMove) {
+              setWaitingReply(false);
+              setAttemptState('correct');
+              return;
+            }
+            setBoardFen(afterReply.fen());
+            setLastMove({from: replyMove.from, to: replyMove.to});
+            setStepIdx((s) => s + 1);
+            setActivePrompt(
+              currentStep.followUpPrompt ?? `Response played (${replyMove.san}). Finish the move!`,
+            );
+            playChessSound(replyMove.captured ? 'capture' : 'move', settings);
+          } catch {
+            setAttemptState('correct');
+          } finally {
+            setWaitingReply(false);
+          }
+        }, 480);
+        return true;
+      }
+
+      playChessSound('correct', settings);
+      setAttemptState('correct');
       return true;
     } catch {
       return false;
@@ -501,292 +375,786 @@ export function PlacementQuiz({
   const handleUseTakeback = () => {
     if (attemptState !== 'wrong' || takebacksLeft <= 0) return;
     setTakebacksLeft((n) => n - 1);
-    setTakebacksUsed((n) => n + 1);
-    setBoardFen(currentQuestion.fen);
-    setLastMove(null);
-    setAttemptState('playing');
-  };
-
-  const advanceQuestion = (markMissed: boolean) => {
-    if (markMissed) {
-      setResults((prev) => prev.map((r, i) => (i === questionIdx ? 'missed' : r)));
+    // Reset to the start of the current ply
+    const replay = new Chess(currentQuestion.fen);
+    let prevLast: {from: string; to: string} | null = null;
+    for (let i = 0; i < stepIdx; i++) {
+      const st = currentQuestion.steps[i];
+      const m1 = replay.move(st.acceptedSan[0]);
+      if (m1) prevLast = {from: m1.from, to: m1.to};
+      if (st.replySan) {
+        const m2 = replay.move(st.replySan);
+        if (m2) prevLast = {from: m2.from, to: m2.to};
+      }
     }
-
-    if (questionIdx + 1 >= questions.length) {
-      setFinished(true);
-      return;
-    }
-
-    const nextIdx = questionIdx + 1;
-    setQuestionIdx(nextIdx);
-    setBoardFen(questions[nextIdx].fen);
-    setLastMove(null);
+    setBoardFen(replay.fen());
+    setLastMove(prevLast);
     setAttemptState('playing');
   };
 
-  const handleReshuffleQuiz = () => {
-    const nextSet = sampleRandomQuestions();
-    setQuestions(nextSet);
-    setQuestionIdx(0);
-    setBoardFen(nextSet[0].fen);
-    setLastMove(null);
-    setTakebacksLeft(MAX_TAKEBACKS);
-    setTakebacksUsed(0);
-    setAttemptState('playing');
-    setResults(nextSet.map(() => null));
-    setFinished(false);
+  const handleRevealHint = () => {
+    setUsedHintThisQ(true);
+    setShowHintBox(true);
   };
 
-  if (finished) {
-    const rankInfo = getRankTitle(currentElo);
+  const handleRevealSolution = () => {
+    const line = currentQuestion.steps
+      .map((s) => (s.replySan ? `${s.acceptedSan[0]} … ${s.replySan}` : s.acceptedSan[0]))
+      .join(' · ');
+    setSolutionText(line);
+    setAttemptState('revealed');
+  };
+
+  const getScoreForCorrect = () => {
+    if (usedHintThisQ) return 0.2;
+    if (wrongAttemptsThisQ > 0) return 0.45;
+    return 1.0;
+  };
+
+  const toggleConcept = (id: string) => {
+    const concept = SELF_CHECK_CONCEPTS.find((c) => c.id === id);
+    setFamiliarConcepts((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      // Gently align domain confidence if user selects concepts in that domain
+      if (concept && !exists) {
+        setSelfDomainConfidence((curr) =>
+          curr[concept.domain] === 'unsure' ? {...curr, [concept.domain]: 'learning'} : curr,
+        );
+      }
+      return next;
+    });
+  };
+
+  // Build final summary once in 'results'
+  const finalSummary = useMemo<QuizResultSummary | null>(() => {
+    if (phase !== 'results') return null;
+    const {scores, counts} = deriveDomainScores(outcomes);
+    const calibratedElo = blendBoardAndSelfElo(estimatedElo, selfExperience);
+    const firstTrySolved = outcomes.filter((o) => o.score >= 0.99).length;
+    const assistedSolved = outcomes.filter((o) => o.score > 0 && o.score < 0.99).length;
+    const missedCount = outcomes.filter((o) => o.score === 0).length;
+    const selfCheck = {
+      experienceLevel: selfExperience,
+      goal: selfGoal,
+      domainConfidence: selfDomainConfidence,
+      familiarConcepts,
+    };
+    const masteryPatch = buildQuizMasteryPatch({
+      calibratedElo,
+      questionsAnswered: outcomes.length,
+      domainScores: scores,
+      selfCheck,
+    });
+    return {
+      calibratedElo,
+      boardElo: estimatedElo,
+      confidenceMargin: Math.max(70, Math.round(280 - outcomes.length * 13)),
+      derivedTier: eloToExperienceTier(calibratedElo),
+      questionsAnswered: outcomes.length,
+      firstTrySolved,
+      assistedSolved,
+      missedCount,
+      domainScores: scores,
+      domainCounts: counts,
+      selfCheck,
+      masteryPatch,
+      outcomes,
+      completedAt: new Date().toISOString(),
+    };
+  }, [
+    estimatedElo,
+    familiarConcepts,
+    outcomes,
+    phase,
+    selfDomainConfidence,
+    selfExperience,
+    selfGoal,
+  ]);
+
+  const personalizedPreview = useMemo(() => {
+    if (!finalSummary) return null;
+    return buildPersonalizedLessonPlan(
+      finalSummary.masteryPatch,
+      [],
+      [],
+      finalSummary.calibratedElo,
+    );
+  }, [finalSummary]);
+
+  // =========================================================================
+  // PHASE 3: CALIBRATED RESULTS + BLIND SPOTS + PERSONALIZED LESSON PREVIEW
+  // =========================================================================
+  if (phase === 'results' && finalSummary && personalizedPreview) {
+    const rankInfo = getPlacementRankLabel(finalSummary.calibratedElo);
+    const blindSpots = personalizedPreview.domainRows.filter((d) => d.status === 'gap');
+    const hiddenStrengths = personalizedPreview.domainRows.filter(
+      (d) => d.status === 'hidden-strength',
+    );
+
     return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
+      <div ref={stageTopRef} className="space-y-4 sm:space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onBackToDetails}
+            onClick={() => setPhase('selfcheck')}
             disabled={busy}
-            className="text-xs font-semibold text-[#9BA6B2] hover:text-white flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[#9BA6B2] hover:text-white flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Edit Account Info
+            <ArrowLeft className="w-4 h-4" />
+            Edit What I Know
           </button>
           <button
             type="button"
-            onClick={handleReshuffleQuiz}
+            onClick={handleRestartQuiz}
             disabled={busy}
-            className="text-xs font-semibold text-[#FACC15] hover:underline flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[#FACC15] hover:bg-[#2A2210] flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            New Random Test
+            <RotateCcw className="w-4 h-4" />
+            Retake 16-Puzzle Test
           </button>
         </div>
 
-        <div className="p-5 rounded-xl bg-[#0D1117] border border-[#D4A135]/60 text-center space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2A2210] text-[#FACC15] text-[11px] font-bold">
+        {/* Elo Hero Summary */}
+        <div className="p-5 sm:p-6 rounded-2xl bg-[#0D1117] border border-[#D4A135]/60 text-center space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#2A2210] text-[#FACC15] text-[11px] font-bold">
             <Award className="w-3.5 h-3.5" />
-            Randomized Placement Calibrated
+            {finalSummary.questionsAnswered}-Puzzle Diagnostic Complete
           </div>
-          <div className="font-mono text-4xl font-black text-[#FACC15] tabular-nums">
-            {currentElo} ELO
+          <div className="flex flex-wrap items-baseline justify-center gap-2">
+            <span className="font-mono text-4xl sm:text-5xl font-black text-[#FACC15] tabular-nums">
+              {finalSummary.calibratedElo}
+            </span>
+            <span className="font-mono text-sm sm:text-base font-bold text-[#9BA6B2]">
+              Elo ±{finalSummary.confidenceMargin}
+            </span>
           </div>
-          <div className="font-display text-base font-bold text-[#F0F3F6]">
-            {rankInfo.title}
-          </div>
-          <p className="text-xs text-[#9BA6B2] max-w-md mx-auto">
+          <div className="font-display text-lg font-bold text-[#F0F3F6]">{rankInfo.title}</div>
+          <p className="text-xs sm:text-sm text-[#9BA6B2] max-w-xl mx-auto leading-relaxed">
             {rankInfo.note}
           </p>
+
+          <div className="grid grid-cols-3 gap-2 pt-2 max-w-md mx-auto">
+            <div className="p-2.5 rounded-xl bg-[#13261B] border border-[#22C55E]/40">
+              <div className="font-mono text-lg font-extrabold text-[#4ADE80] tabular-nums">
+                {finalSummary.firstTrySolved}
+              </div>
+              <div className="text-[10px] font-semibold text-[#BBF7D0]">Clean First-Try</div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#2A2210] border border-[#F59E0B]/40">
+              <div className="font-mono text-lg font-extrabold text-[#FACC15] tabular-nums">
+                {finalSummary.assistedSolved}
+              </div>
+              <div className="text-[10px] font-semibold text-[#FDE68A]">Retry / Hint</div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#26181A] border border-[#EF4444]/40">
+              <div className="font-mono text-lg font-extrabold text-[#F87171] tabular-nums">
+                {finalSummary.missedCount}
+              </div>
+              <div className="text-[10px] font-semibold text-[#FECACA]">Missed</div>
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {questions.map((q, idx) => {
-            const ok = results[idx] === 'correct';
-            return (
-              <div
-                key={q.id}
-                className={`p-2 rounded-lg border text-xs flex items-center gap-1.5 ${
-                  ok
-                    ? 'bg-[#13261B] border-[#22C55E]/50 text-[#DCFCE7]'
-                    : 'bg-[#26181A] border-[#EF4444]/40 text-[#FECACA]'
-                }`}
-              >
-                {ok ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
-                ) : (
-                  <XCircle className="w-3.5 h-3.5 text-[#F87171] shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-bold truncate">{q.title}</div>
-                  <div className="text-[10px] opacity-80 tabular-nums">
-                    {ok ? `+${q.eloPoints} Elo` : '+0 Elo'}
+        {/* Quiz Score vs What You Said */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#0D1117] border border-[#2A323D] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-display text-sm font-bold text-[#F0F3F6] flex items-center gap-2">
+                <Target className="w-4 h-4 text-[#FACC15]" />
+                Skill Breakdown vs Self-Check
+              </h4>
+              <span className="text-[10px] font-mono text-[#8B949E]">Board %</span>
+            </div>
+
+            <div className="space-y-2.5">
+              {personalizedPreview.domainRows.map((row) => (
+                <div key={row.domain} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#E6EDF3]">{row.label}</span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[10px] font-bold ${
+                          row.status === 'gap'
+                            ? 'text-[#F87171]'
+                            : row.status === 'needs-work'
+                              ? 'text-[#FBBF24]'
+                              : row.status === 'hidden-strength'
+                                ? 'text-[#38BDF8]'
+                                : row.status === 'strong'
+                                  ? 'text-[#4ADE80]'
+                                  : 'text-[#9BA6B2]'
+                        }`}
+                      >
+                        {row.statusLabel}
+                      </span>
+                      <span className="font-mono font-bold text-[#F0F3F6] tabular-nums w-9 text-right">
+                        {row.quizScore}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#1E242D] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(4, row.quizScore)}%`,
+                        backgroundColor: row.accentColor,
+                      }}
+                    />
+                  </div>
+                  <div className="text-[10px] text-[#8B949E]">
+                    You rated yourself:{' '}
+                    <span className="font-semibold text-[#C9D1D9] capitalize">
+                      {row.selfConfidence}
+                    </span>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              ))}
+            </div>
+          </div>
 
-        <div className="text-[11px] text-center text-[#8B949E] tabular-nums">
-          Solved {solvedCount}/{questions.length} randomized puzzles · Used {takebacksUsed} of{' '}
-          {MAX_TAKEBACKS} takebacks
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#0D1117] border border-[#2A323D] space-y-3">
+            <h4 className="font-display text-sm font-bold text-[#F0F3F6] flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-[#22C55E]" />
+              Your Personalized Lesson Queue
+            </h4>
+
+            {(blindSpots.length > 0 || hiddenStrengths.length > 0) && (
+              <div className="space-y-1.5">
+                {blindSpots.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-[#2A181A] border border-[#EF4444]/40 text-[11px] text-[#FECACA] flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Blind spot spotted:</strong>{' '}
+                      {blindSpots.map((b) => b.shortLabel).join(', ')} — we moved these lessons right
+                      to the top!
+                    </span>
+                  </div>
+                )}
+                {hiddenStrengths.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-[#102436] border border-[#38BDF8]/40 text-[11px] text-[#BAE6FD] flex items-start gap-2">
+                    <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Stronger than you thought:</strong>{' '}
+                      {hiddenStrengths.map((b) => b.shortLabel).join(', ')}!
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {personalizedPreview.recommendedLessons.slice(0, 4).map((item, idx) => (
+                <div
+                  key={item.lesson.id}
+                  className="p-2.5 rounded-xl bg-[#161B22] border border-[#2A323D] flex items-start gap-2.5"
+                >
+                  <div className="w-6 h-6 rounded-lg bg-[#2A2210] border border-[#D4A135]/50 text-[#FACC15] font-mono text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#F0F3F6] truncate">
+                      {item.lesson.title}
+                    </div>
+                    <div className="text-[11px] text-[#9BA6B2] leading-snug">{item.reason}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         <button
           type="button"
           disabled={busy}
-          onClick={() => onCompleteQuiz(currentElo)}
-          className="w-full py-3.5 px-5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#052E16] font-display text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+          onClick={() => onCompleteQuiz(finalSummary)}
+          className="w-full min-h-[52px] py-3.5 px-5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#052E16] font-display text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
         >
           <Sparkles className="w-4 h-4" />
-          {busy ? 'Creating Your Account...' : `Create Account & Start at ${currentElo} Elo`}
+          {busy
+            ? 'Saving Your Personalized Plan…'
+            : confirmLabel
+              ? confirmLabel(finalSummary.calibratedElo)
+              : `Start at ${finalSummary.calibratedElo} Elo & Personalize Lessons`}
         </button>
       </div>
     );
   }
 
+  // =========================================================================
+  // PHASE 2: "WHAT DO YOU REALLY KNOW?" POST-QUIZ SELF-ASSESSMENT
+  // =========================================================================
+  if (phase === 'selfcheck') {
+    return (
+      <div ref={stageTopRef} className="space-y-4 sm:space-y-5">
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#0D1117] border border-[#D4A135]/50 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2A2210] text-[#FACC15] text-[11px] font-bold">
+              <Compass className="w-3.5 h-3.5" />
+              Step 2 of 2 · What You Really Know
+            </span>
+            <span className="font-mono text-xs font-bold text-[#9BA6B2] tabular-nums">
+              Board Est: ~{estimatedElo} Elo
+            </span>
+          </div>
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#F0F3F6]">
+            Tell us honestly what you know — we’ll compare it to your board results
+          </h3>
+          <p className="text-xs sm:text-sm text-[#9BA6B2]">
+            This never cheats your rank — it catches blind spots and reorders your Lessons path to
+            match what you actually want to improve.
+          </p>
+        </div>
+
+        {/* 1. Honest experience */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#E6EDF3]">
+            1. Which describes your real chess experience?
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {EXPERIENCE_OPTIONS.map((opt) => {
+              const active = selfExperience === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelfExperience(opt.id)}
+                  className={`min-h-[58px] p-3 rounded-xl border text-left cursor-pointer touch-manipulation ${
+                    active
+                      ? 'bg-[#2A2210] border-[#D4A135] text-[#FEF9C3]'
+                      : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#484F58]'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{opt.label}</div>
+                  <div className="text-[11px] opacity-80 leading-snug mt-0.5">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. Domain confidence */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#E6EDF3]">
+            2. How confident do you truly feel in each skill?
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {ALL_QUIZ_DOMAINS.map((domain) => {
+              const meta = QUIZ_DOMAIN_META[domain];
+              const current = selfDomainConfidence[domain];
+              return (
+                <div
+                  key={domain}
+                  className="p-3 rounded-xl bg-[#0D1117] border border-[#2A323D] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#F0F3F6]">{meta.label}</span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{backgroundColor: meta.accentColor}}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['unsure', 'learning', 'confident'] as SelfConfidence[]).map((level) => {
+                      const active = current === level;
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          onClick={() =>
+                            setSelfDomainConfidence((prev) => ({...prev, [domain]: level}))
+                          }
+                          className={`min-h-[40px] px-2 rounded-lg text-[11px] font-bold capitalize border cursor-pointer touch-manipulation ${
+                            active
+                              ? level === 'confident'
+                                ? 'bg-[#13261B] border-[#22C55E] text-[#86EFAC]'
+                                : level === 'learning'
+                                  ? 'bg-[#2A2210] border-[#D4A135] text-[#FDE047]'
+                                  : 'bg-[#2A181A] border-[#EF4444]/70 text-[#FCA5A5]'
+                              : 'bg-[#161B22] border-[#2A323D] text-[#8B949E] hover:text-[#F0F3F6]'
+                          }`}
+                        >
+                          {level}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3. Familiar concept checklist */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#E6EDF3]">
+            3. Tap everything you genuinely know how to do in a live game (optional)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {SELF_CHECK_CONCEPTS.map((c) => {
+              const checked = familiarConcepts.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => toggleConcept(c.id)}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left text-[11px] font-semibold flex items-center gap-2 cursor-pointer touch-manipulation ${
+                    checked
+                      ? 'bg-[#13261B] border-[#22C55E]/70 text-[#DCFCE7]'
+                      : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#484F58]'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${checked ? 'text-[#22C55E]' : 'text-[#484F58]'}`}
+                  />
+                  <span className="leading-snug">{c.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4. Primary Goal */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#E6EDF3]">
+            4. What should your personalized lessons prioritize first?
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {QUIZ_GOAL_OPTIONS.map((g) => {
+              const active = selfGoal === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setSelfGoal(g.id)}
+                  className={`min-h-[56px] p-3 rounded-xl border text-left cursor-pointer touch-manipulation ${
+                    active
+                      ? 'bg-[#13261B] border-[#22C55E] text-[#DCFCE7]'
+                      : 'bg-[#0D1117] border-[#2A323D] text-[#C9D1D9] hover:border-[#484F58]'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{g.label}</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">{g.subtitle}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={handleRestartQuiz}
+            className="min-h-[48px] px-4 rounded-xl bg-[#161B22] hover:bg-[#21262D] border border-[#30363D] text-xs font-bold text-[#C9D1D9] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Restart Quiz
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPhase('results');
+              stageTopRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+            }}
+            className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-display text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
+          >
+            See My Calibrated Rank & Personalized Lessons
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PHASE 1: 16-PUZZLE ADAPTIVE INTERACTIVE CHESSBOARD
+  // =========================================================================
+  const domainMeta = QUIZ_DOMAIN_META[currentQuestion.domain];
+
   return (
-    <div className="space-y-3.5">
-      {/* Top Quiz Bar */}
+    <div ref={stageTopRef} className="space-y-4">
+      {/* Responsive Top Status Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBackToDetails}
-          className="text-xs font-semibold text-[#9BA6B2] hover:text-white flex items-center gap-1 cursor-pointer"
+          className="min-h-[44px] px-2.5 rounded-xl text-xs font-semibold text-[#9BA6B2] hover:text-white flex items-center gap-1.5 cursor-pointer touch-manipulation"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back
+          <ArrowLeft className="w-4 h-4" />
+          {backLabel}
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleReshuffleQuiz}
-            title="Generate a fresh random set of 8 puzzles"
-            className="px-2 py-1 rounded-md bg-[#1E232B] hover:bg-[#2A323D] border border-[#2A323D] text-[11px] font-semibold text-[#C9D1D9] flex items-center gap-1 cursor-pointer"
+            onClick={handleRestartQuiz}
+            title="Start over with a fresh adaptive set"
+            className="min-h-[40px] px-3 rounded-xl bg-[#1E232B] hover:bg-[#2A323D] border border-[#2A323D] text-[11px] font-semibold text-[#C9D1D9] flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
-            <Shuffle className="w-3 h-3 text-[#D4A135]" />
-            Shuffle Set
+            <RotateCcw className="w-3.5 h-3.5 text-[#D4A135]" />
+            Reset
           </button>
-          <span className="px-2.5 py-1 rounded-md bg-[#0D1117] border border-[#2A323D] text-[11px] font-bold text-[#FACC15] font-mono tabular-nums">
-            Rank: {currentElo} Elo
+          <span className="min-h-[40px] px-3 rounded-xl bg-[#0D1117] border border-[#2A323D] text-[11px] font-bold text-[#FACC15] font-mono tabular-nums inline-flex items-center">
+            ~{estimatedElo} Elo ±{confidenceMargin}
           </span>
           <span
-            className={`px-2.5 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1 tabular-nums ${
+            className={`min-h-[40px] px-3 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 tabular-nums ${
               takebacksLeft > 0
                 ? 'bg-[#2A2210] border-[#D4A135]/50 text-[#FDE047]'
                 : 'bg-[#1E232B] border-[#2A323D] text-[#8B949E]'
             }`}
           >
-            <Undo2 className="w-3 h-3" />
-            Takebacks: {takebacksLeft}/{MAX_TAKEBACKS}
+            <Undo2 className="w-3.5 h-3.5" />
+            {takebacksLeft}/{MAX_TAKEBACKS}
           </span>
         </div>
       </div>
 
-      {/* Question Progress Dots */}
-      <div className="grid grid-cols-8 gap-1.5">
-        {questions.map((q, idx) => {
-          const status = results[idx];
-          const isCurrent = idx === questionIdx;
-          return (
-            <div
-              key={q.id}
-              className={`h-1.5 rounded-full transition-colors ${
-                status === 'correct'
-                  ? 'bg-[#22C55E]'
-                  : status === 'missed'
-                    ? 'bg-[#EF4444]'
-                    : isCurrent
-                      ? 'bg-[#FACC15]'
-                      : 'bg-[#2A323D]'
-              }`}
+      {/* Progress Track + 16 Segments */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[11px] font-mono">
+          <span className="text-[#F0F3F6] font-bold">
+            Puzzle {currentQNumber} of {QUIZ_LENGTH}
+          </span>
+          <span className="text-[#8B949E] tabular-nums">{progressPct}% complete</span>
+        </div>
+        <div className="grid grid-cols-16 gap-1">
+          {Array.from({length: QUIZ_LENGTH}, (_, idx) => {
+            const out = outcomes[idx];
+            const isCurrent = idx === outcomes.length;
+            const bg = out
+              ? out.score >= 0.99
+                ? 'bg-[#22C55E]'
+                : out.score > 0
+                  ? 'bg-[#FACC15]'
+                  : 'bg-[#EF4444]'
+              : isCurrent
+                ? 'bg-[#38BDF8]'
+                : 'bg-[#2A323D]';
+            return <div key={idx} className={`h-2 rounded-full transition-colors ${bg}`} />;
+          })}
+        </div>
+      </div>
+
+      {/* Adaptive Tablet/PC 2-Column Stage (Stacks Cleanly on Phones) */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start">
+        {/* Board Column */}
+        <div className="md:col-span-7 flex flex-col items-center">
+          <div className="w-full max-w-[min(92vw,440px)] md:max-w-[460px] mx-auto">
+            <InteractiveChessboard
+              fen={boardFen}
+              settings={quizBoardSettings}
+              orientation={turnSide}
+              interactive={attemptState === 'playing' && !waitingReply}
+              allowedColor={turnSide}
+              lastMove={lastMove}
+              onMove={handleBoardMove}
+              maxWidthClass="max-w-full"
             />
-          );
-        })}
-      </div>
-
-      {/* Question Header */}
-      <div className="p-3 rounded-xl bg-[#0D1117] border border-[#242B35]">
-        <div className="flex items-center justify-between text-[11px] font-bold text-[#FACC15]">
-          <span>{currentQuestion.badge}</span>
-          <span className="text-[#8B949E] tabular-nums">
-            {questionIdx + 1} / {questions.length} · +{currentQuestion.eloPoints} Elo
-          </span>
-        </div>
-        <h3 className="font-display text-base font-extrabold text-[#F0F3F6] mt-0.5">
-          {currentQuestion.title}
-        </h3>
-        <p className="text-xs text-[#9BA6B2] mt-0.5">{currentQuestion.prompt}</p>
-      </div>
-
-      {/* Interactive Quiz Board */}
-      <div className="flex justify-center">
-        <InteractiveChessboard
-          fen={boardFen}
-          settings={quizBoardSettings}
-          orientation={turnSide}
-          interactive={attemptState === 'playing'}
-          allowedColor={turnSide}
-          lastMove={lastMove}
-          onMove={handleBoardMove}
-          maxWidthClass="max-w-[330px]"
-        />
-      </div>
-
-      {/* Feedback & Takeback Actions */}
-      {attemptState === 'playing' && (
-        <div className="flex items-center justify-between text-[11px] text-[#8B949E] px-1">
-          <span className="flex items-center gap-1">
-            <HelpCircle className="w-3.5 h-3.5 text-[#D4A135]" />
-            Play for {turnSide === 'w' ? 'White' : 'Black'} on the board.
-          </span>
-          <button
-            type="button"
-            onClick={() => advanceQuestion(true)}
-            className="text-[#9BA6B2] hover:text-white underline cursor-pointer"
-          >
-            Skip puzzle
-          </button>
-        </div>
-      )}
-
-      {attemptState === 'correct' && (
-        <div className="p-3 rounded-xl bg-[#13261B] border border-[#22C55E]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-start gap-2 text-xs text-[#DCFCE7]">
-            <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Correct! (+{currentQuestion.eloPoints} Elo)</span>{' '}
-              <span className="text-[#BBF7D0]">{currentQuestion.successNote}</span>
-            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => advanceQuestion(false)}
-            className="px-4 py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            {questionIdx + 1 >= questions.length ? 'See Calibrated Rank' : 'Next Puzzle'}
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {attemptState === 'wrong' && (
-        <div className="p-3 rounded-xl bg-[#2A1D12] border border-[#F59E0B]/60 space-y-2.5">
-          <div className="flex items-start gap-2 text-xs text-[#FEF3C7]">
-            <XCircle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Not quite!</span>{' '}
-              <span className="text-[#FDE68A]">{currentQuestion.wrongHint}</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {takebacksLeft > 0 ? (
-              <button
-                type="button"
-                onClick={handleUseTakeback}
-                className="flex-1 py-2 px-3 rounded-lg bg-[#D4A135] hover:bg-[#EAB308] text-[#1C1404] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                Use Takeback ({takebacksLeft} left)
-              </button>
-            ) : (
-              <span className="text-[11px] text-[#FCA5A5] self-center">
-                No takebacks left
+          <div className="mt-2 text-[11px] text-[#8B949E] text-center">
+            Tap or drag to move · Playing as{' '}
+            <span className="font-bold text-[#F0F3F6]">
+              {turnSide === 'w' ? 'White' : 'Black'}
+            </span>
+            {currentQuestion.steps.length > 1 && (
+              <span className="ml-1.5 text-[#FACC15] font-semibold">
+                · Move {Math.min(stepIdx + 1, currentQuestion.steps.length)}/
+                {currentQuestion.steps.length}
               </span>
             )}
-
-            <button
-              type="button"
-              onClick={() => advanceQuestion(true)}
-              className="py-2 px-3 rounded-lg bg-[#161B22] hover:bg-[#21262D] border border-[#30363D] text-xs font-bold text-[#E6EDF3] flex items-center justify-center gap-1 cursor-pointer"
-            >
-              Continue ({currentElo} Elo)
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
-      )}
+
+        {/* Info + Feedback + Actions Column */}
+        <div className="md:col-span-5 space-y-3.5">
+          {/* Question Header Card */}
+          <div className="p-4 rounded-2xl bg-[#0D1117] border border-[#242B35] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+              <span style={{color: domainMeta.accentColor}}>
+                {domainMeta.label} · {currentQuestion.badge}
+              </span>
+              <span className="font-mono text-[#8B949E] tabular-nums">
+                Target {currentQuestion.difficultyElo}
+              </span>
+            </div>
+            <h3 className="font-display text-lg font-extrabold text-[#F0F3F6] leading-snug">
+              {currentQuestion.title}
+            </h3>
+            <p className="text-xs sm:text-sm text-[#C9D1D9] leading-relaxed">{activePrompt}</p>
+          </div>
+
+          {/* Domain Coverage Mini Strip */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {ALL_QUIZ_DOMAINS.map((d) => {
+              const meta = QUIZ_DOMAIN_META[d];
+              const count = domainCounts[d] ?? 0;
+              const isActive = d === currentQuestion.domain;
+              return (
+                <div
+                  key={d}
+                  className={`px-2 py-1.5 rounded-lg border text-[10px] font-semibold flex items-center justify-between gap-1 ${
+                    isActive
+                      ? 'bg-[#1F2937] border-[#D4A135]/70 text-[#F0F3F6]'
+                      : 'bg-[#0D1117] border-[#242B35] text-[#8B949E]'
+                  }`}
+                >
+                  <span className="truncate">{meta.shortLabel}</span>
+                  <span className="font-mono tabular-nums" style={{color: meta.accentColor}}>
+                    {count}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Hint Box */}
+          {showHintBox && (
+            <div className="p-3 rounded-xl bg-[#1A2433] border border-[#38BDF8]/50 text-xs text-[#E0F2FE] flex items-start gap-2">
+              <Lightbulb className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+              <span>
+                <strong>Hint:</strong> {currentQuestion.hint}
+              </span>
+            </div>
+          )}
+
+          {/* Playing Controls */}
+          {attemptState === 'playing' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={waitingReply || showHintBox}
+                  onClick={handleRevealHint}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#161B22] hover:bg-[#21262D] disabled:opacity-50 border border-[#30363D] text-xs font-bold text-[#E6EDF3] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+                >
+                  <Lightbulb className="w-4 h-4 text-[#FACC15]" />
+                  {showHintBox ? 'Hint Shown' : 'Hint (less Elo)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={waitingReply}
+                  onClick={handleRevealSolution}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#161B22] hover:bg-[#21262D] disabled:opacity-50 border border-[#30363D] text-xs font-bold text-[#9BA6B2] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+                >
+                  <Eye className="w-4 h-4" />
+                  Skip / Show
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-[#8B949E] px-1">
+                <HelpCircle className="w-3.5 h-3.5 text-[#D4A135] shrink-0" />
+                <span>Clean first-try answers move your rating fastest.</span>
+              </div>
+            </div>
+          )}
+
+          {/* Correct State */}
+          {attemptState === 'correct' && (
+            <div className="p-4 rounded-2xl bg-[#13261B] border border-[#22C55E]/60 space-y-3">
+              <div className="flex items-start gap-2 text-xs sm:text-sm text-[#DCFCE7]">
+                <CheckCircle2 className="w-5 h-5 text-[#22C55E] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold">
+                    {getScoreForCorrect() >= 0.99
+                      ? 'Clean Solve! Full Credit'
+                      : usedHintThisQ
+                        ? 'Solved With Hint (Partial Credit)'
+                        : 'Solved on Retry (Partial Credit)'}
+                  </div>
+                  <p className="text-xs text-[#BBF7D0] leading-relaxed">
+                    {currentQuestion.successNote}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  recordOutcomeAndAdvance(
+                    getScoreForCorrect(),
+                    usedHintThisQ,
+                    wrongAttemptsThisQ,
+                  )
+                }
+                className="w-full min-h-[46px] px-4 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+              >
+                {outcomes.length + 1 >= QUIZ_LENGTH
+                  ? 'Continue to What You Know'
+                  : 'Next Adaptive Puzzle'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Wrong State (no exact spoilers!) */}
+          {attemptState === 'wrong' && (
+            <div className="p-4 rounded-2xl bg-[#2A1D12] border border-[#F59E0B]/60 space-y-3">
+              <div className="flex items-start gap-2 text-xs sm:text-sm text-[#FEF3C7]">
+                <XCircle className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold">Not the best move</div>
+                  <p className="text-xs text-[#FDE68A] leading-relaxed">
+                    {currentQuestion.wrongNudge}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                {takebacksLeft > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleUseTakeback}
+                    className="flex-1 min-h-[46px] px-3 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#1C1404] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                    Retry ({takebacksLeft} left)
+                  </button>
+                )}
+                {!showHintBox && (
+                  <button
+                    type="button"
+                    onClick={handleRevealHint}
+                    className="min-h-[46px] px-3 rounded-xl bg-[#1A2433] hover:bg-[#233247] border border-[#38BDF8]/40 text-xs font-bold text-[#BAE6FD] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                    Hint
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRevealSolution}
+                  className="min-h-[46px] px-3 rounded-xl bg-[#161B22] hover:bg-[#21262D] border border-[#30363D] text-xs font-bold text-[#E6EDF3] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+                >
+                  Show Answer
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Solution Revealed */}
+          {attemptState === 'revealed' && (
+            <div className="p-4 rounded-2xl bg-[#1E1B24] border border-[#A78BFA]/50 space-y-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-[#DDD6FE]">Best Line</div>
+                <div className="font-mono text-sm font-extrabold text-[#FACC15]">{solutionText}</div>
+                <p className="text-xs text-[#C9D1D9] leading-relaxed">
+                  {currentQuestion.successNote}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => recordOutcomeAndAdvance(0, usedHintThisQ, wrongAttemptsThisQ)}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#141005] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation"
+              >
+                {outcomes.length + 1 >= QUIZ_LENGTH
+                  ? 'Continue to What You Know'
+                  : 'Next Adaptive Puzzle'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

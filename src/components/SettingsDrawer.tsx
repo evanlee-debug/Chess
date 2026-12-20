@@ -9,6 +9,7 @@ import {
   Edit3,
   Globe,
   Grid,
+  Keyboard,
   LayoutGrid,
   LogOut,
   Palette,
@@ -53,6 +54,7 @@ interface SettingsDrawerProps {
   }) => Promise<void>;
   onSignOut?: () => void;
   onOpenWidgets?: () => void;
+  onOpenShortcuts?: () => void;
   onSendTestNotification?: () => void;
 }
 
@@ -250,6 +252,7 @@ export function SettingsDrawer({
   onUpdateAccountProfile,
   onSignOut,
   onOpenWidgets,
+  onOpenShortcuts,
   onSendTestNotification,
 }: SettingsDrawerProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>('theme');
@@ -347,7 +350,7 @@ export function SettingsDrawer({
         className="relative z-10 w-full max-w-md bg-[#161B22] border-l border-[#2A323D] shadow-2xl h-full flex flex-col text-[#EEF2F6] animate-drawer-in"
         aria-label="Board and gameplay settings"
       >
-        <div className="px-5 pt-5 pb-3 border-b border-[#2A323D] space-y-3 shrink-0">
+        <div className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 border-b border-[#2A323D] space-y-3 shrink-0">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display text-lg font-bold">Arena & Board Settings</h2>
@@ -387,7 +390,7 @@ export function SettingsDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
           {activeTab === 'theme' && (
             <>
               <LiveThemePreviewBoard settings={settings} />
@@ -1052,6 +1055,18 @@ export function SettingsDrawer({
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* Shortcuts & Cross-Device Guide */}
+              {onOpenShortcuts && (
+                <button
+                  type="button"
+                  onClick={onOpenShortcuts}
+                  className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#0D1117] hover:bg-[#1A2029] border border-[#2A323D] text-xs font-bold text-[#F0F3F6] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Keyboard className="w-4 h-4 text-[#D4A135]" />
+                  <span>Keyboard Shortcuts & Device Guide</span>
+                </button>
               )}
 
               {/* Standalone App Install */}
