@@ -175,7 +175,8 @@ export interface QuizQuestionOutcome {
   title: string;
   domain: QuizSkillDomain;
   difficultyElo: number;
-  score: number; // 1.0 first try clean, 0.45 takeback, 0.2 after hint, 0.0 missed/skipped
+  isBasicMovement?: boolean;
+  score: number; // 1.0 first try clean, 0.2 retry, 0.1 after hint, 0.0 missed/skipped
   usedHint: boolean;
   wrongAttempts: number;
   ratingBefore: number;
@@ -267,8 +268,9 @@ export function buildQuizMasteryPatch(summary: {
 }
 
 /**
- * Logistic Elo update with declining K-factor as questions accumulate.
- * Gives much more accurate placement than flat linear +points per question.
+ * Logistic Elo update with realistic K-factor for live per-question feedback.
+ * Final and live displayed ratings use computeCalibratedBoardElo (MLE) so one
+ * lucky guess or retry can never launch a beginner to 1600.
  */
 export function computeAdaptiveEloStep(
   currentElo: number,
@@ -276,31 +278,96 @@ export function computeAdaptiveEloStep(
   score: number,
   questionIndex: number,
 ): number {
-  const expected = 1 / (1 + Math.pow(10, (questionElo - currentElo) / 400));
-  // High early mobility (first 6 questions) tapering down so late questions fine-tune
-  const k = Math.max(68, Math.round(210 - questionIndex * 9));
+  const expected = 1 / (1 + Math.pow(10, (questionElo - currentElo) / 360));
+  const k = Math.max(36, Math.round(115 - questionIndex * 4));
   const next = currentElo + k * (score - expected);
-  return Math.max(100, Math.min(2000, Math.round(next)));
+  return Math.max(100, Math.min(1800, Math.round(next)));
 }
 
 /**
- * Blends proven board Elo (85%) with honest self-reported experience (15%),
- * strictly capped so self-report nudges by at most ±130 Elo and can never fake mastery.
+ * Computes an accurate Chess.com-calibrated Rapid Elo using regularized
+ * maximum-likelihood estimation plus beginner realism guardrails:
+ * - Struggling on piece movement / easy (<280) questions keeps Elo at 100–240.
+ * - Knowing piece moves & free captures without tactics/mates lands around 180–360.
+ * - Players must cleanly solve 700–1320+ puzzles first-try to break 800–1300+.
+ */
+export function computeCalibratedBoardElo(
+  outcomes: Array<{difficultyElo: number; score: number}>,
+  priorMean = 280,
+  priorStd = 460,
+): number {
+  if (outcomes.length === 0) return 320;
+
+  let bestR = priorMean;
+  let bestLogPost = -Infinity;
+
+  for (let r = 100; r <= 1780; r += 10) {
+    // Gaussian prior keeps early estimates realistic without capping strong players
+    const z = (r - priorMean) / priorStd;
+    let logPost = -0.5 * z * z;
+
+    for (const o of outcomes) {
+      // Logistic win probability (scale 260) cleanly separates every 100-Elo band
+      const p = 1 / (1 + Math.pow(10, (o.difficultyElo - r) / 260));
+      const clampedP = Math.max(1e-6, Math.min(1 - 1e-6, p));
+      const s = Math.max(0, Math.min(1, o.score));
+      logPost += s * Math.log(clampedP) + (1 - s) * Math.log(1 - clampedP);
+    }
+
+    if (logPost > bestLogPost) {
+      bestLogPost = logPost;
+      bestR = r;
+    }
+  }
+
+  // Strict beginner sanity ceilings so misses on easy questions can never inflate to 1000+
+  const cleanSolves = outcomes.filter((o) => o.score >= 0.99);
+  const cleanCount = cleanSolves.length;
+  const cleanRatio = cleanCount / outcomes.length;
+  const easyTotal = outcomes.filter((o) => o.difficultyElo <= 280).length;
+  const easyMissed = outcomes.filter((o) => o.difficultyElo <= 280 && o.score < 0.99).length;
+  const hardCleanCount = cleanSolves.filter((o) => o.difficultyElo >= 700).length;
+  const highestCleanElo =
+    cleanCount > 0 ? Math.max(...cleanSolves.map((o) => o.difficultyElo)) : 100;
+
+  let capped = bestR;
+  if (cleanCount === 0) {
+    capped = Math.min(capped, 110);
+  }
+  if (outcomes.length >= 6 && hardCleanCount === 0) {
+    capped = Math.min(capped, Math.max(120, Math.round(highestCleanElo * 1.05 + 60)));
+  }
+  if (easyTotal >= 3 && easyMissed >= 2) {
+    capped = Math.min(capped, easyMissed >= 4 ? 210 : 320);
+  }
+  if (outcomes.length >= 8 && cleanRatio < 0.45) {
+    capped = Math.min(capped, 350);
+  }
+  if (outcomes.length >= 12 && hardCleanCount <= 1 && cleanRatio < 0.65) {
+    capped = Math.min(capped, 680);
+  }
+
+  return Math.max(100, Math.min(1800, Math.round(capped)));
+}
+
+/**
+ * Blends proven board Elo (90%) with honest self-reported experience (10%),
+ * strictly capped at ±60 Elo so self-assessment can never fake mastery.
  */
 export function blendBoardAndSelfElo(
   boardElo: number,
   experienceLevel: SelfExperienceLevel,
 ): number {
   const anchorByExp: Record<SelfExperienceLevel, number> = {
-    new: 320,
-    casual: 680,
-    club: 1120,
-    experienced: 1560,
+    new: 180,
+    casual: 420,
+    club: 880,
+    experienced: 1320,
   };
   const anchor = anchorByExp[experienceLevel];
-  const rawShift = Math.round((anchor - boardElo) * 0.16);
-  const clampedShift = Math.max(-130, Math.min(130, rawShift));
-  return Math.max(100, Math.min(2000, Math.round(boardElo + clampedShift)));
+  const rawShift = Math.round((anchor - boardElo) * 0.1);
+  const clampedShift = Math.max(-60, Math.min(60, rawShift));
+  return Math.max(100, Math.min(1800, Math.round(boardElo + clampedShift)));
 }
 
 export function getPlacementRankLabel(elo: number): {
@@ -308,38 +375,38 @@ export function getPlacementRankLabel(elo: number): {
   band: string;
   note: string;
 } {
-  if (elo >= 1650) {
+  if (elo >= 1450) {
     return {
-      title: 'Expert Tactician',
-      band: '1650–2000 Elo',
+      title: 'Advanced Tactician',
+      band: '1450+ Elo',
       note: 'Deep tactical calculation, solid defense, and strong conversion in forcing positions.',
     };
   }
-  if (elo >= 1300) {
+  if (elo >= 1150) {
     return {
-      title: 'Advanced Club Player',
-      band: '1300–1649 Elo',
-      note: 'Strong vision across combinations, mating nets, and opening traps. Ready for tough bots & deep endgames.',
+      title: 'Strong Club Player',
+      band: '1150–1449 Elo',
+      note: 'Strong vision across combinations, mating nets, and opening traps. Ready for tough bots & endgames.',
     };
   }
-  if (elo >= 950) {
+  if (elo >= 800) {
     return {
-      title: 'Intermediate Competitor',
-      band: '950–1299 Elo',
+      title: 'Intermediate Player',
+      band: '800–1149 Elo',
       note: 'Solid grasp of tactics and principles. Tightening blunder-checks and endgames will boost your rating fast.',
     };
   }
-  if (elo >= 550) {
+  if (elo >= 400) {
     return {
       title: 'Developing Player',
-      band: '550–949 Elo',
-      note: 'You know the basics and spot core attacks. Focused pattern drills and king safety lessons will jump you past 1000.',
+      band: '400–799 Elo',
+      note: 'You know the basics and spot core attacks. Focused pattern drills and king safety lessons will jump you up fast.',
     };
   }
   return {
     title: 'Fresh Starter',
-    band: '100–549 Elo',
-    note: 'Awesome launchpad! Personalized fundamentals, special rules, and simple mate drills will build confidence fast.',
+    band: '100–399 Elo',
+    note: 'Matches real beginner online play (100–399). Fundamentals, hanging-piece scans, and 1-move mates will level you up fast!',
   };
 }
 
@@ -417,7 +484,7 @@ export function buildPersonalizedLessonPlan(
   const calibratedElo = hasQuiz
     ? decodePctToElo(masteryMap.quiz_elo_pct ?? encodeEloToPct(fallbackElo))
     : fallbackElo;
-  const questionsTaken = masteryMap.quiz_q_count ?? 16;
+  const questionsTaken = masteryMap.quiz_q_count ?? 40;
   const goal = codeToGoal(masteryMap.quiz_goal);
   const goalMeta = QUIZ_GOAL_OPTIONS.find((g) => g.id === goal) ?? QUIZ_GOAL_OPTIONS[1];
 
@@ -570,10 +637,10 @@ export function buildPersonalizedLessonPlan(
     ? gapCount > 0
       ? `Focus on ${topFocus.label} (+${gapCount} blind spot${gapCount > 1 ? 's' : ''})`
       : `Your #1 Focus: ${topFocus.label}`
-    : 'Take the 16-Puzzle Skill Check to Personalize Lessons';
+    : 'Take the 40-Puzzle Skill Check to Personalize Lessons';
   const summary = hasQuiz
     ? `Calibrated at ${calibratedElo} Elo across ${questionsTaken} adaptive board puzzles and your self-check. Lessons below are reordered to fix your biggest gaps first while matching your goal: ${goalMeta.label}.`
-    : 'Complete the adaptive 16-puzzle diagnostic and quick self-check so your Lessons path reorders automatically around what you truly need next.';
+    : 'Complete the adaptive 40-puzzle diagnostic and quick self-check so your Lessons path reorders automatically around what you truly need next.';
 
   return {
     hasQuiz,

@@ -42,17 +42,19 @@
   a {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition-property: color, background-color, border-color, box-shadow, opacity;
-    transition-duration: 240ms;
-    transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   button:not(:disabled):active {
-    opacity: 0.88;
-    transition-duration: 140ms;
+    transform: translateY(1px);
+    opacity: 0.92;
+    transition-duration: 90ms;
   }
 
   button:focus-visible,
+  a:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
@@ -61,37 +63,132 @@
   }
 }
 
+/* Tactile GPU-composited card elevation & editorial image scrims */
+.eon-card-interactive {
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.eon-card-interactive:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(212, 161, 53, 0.48);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.36);
+}
+
+.eon-hero-scrim {
+  background: linear-gradient(
+    95deg,
+    rgba(10, 14, 22, 0.94) 0%,
+    rgba(12, 17, 26, 0.82) 44%,
+    rgba(12, 17, 26, 0.42) 76%,
+    rgba(12, 17, 26, 0.25) 100%
+  );
+}
+
+.eon-showcase-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.08) 0%,
+    rgba(10, 14, 22, 0.56) 52%,
+    rgba(10, 14, 22, 0.94) 100%
+  );
+}
+
+html.theme-heaven .eon-card-interactive:hover {
+  border-color: rgba(201, 147, 35, 0.65);
+  box-shadow: 0 14px 28px rgba(138, 107, 42, 0.16);
+}
+
+html.theme-eon-gold header {
+  background-color: rgba(16, 22, 32, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom-color: rgba(148, 184, 232, 0.14);
+}
+
+@keyframes cinemaKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1.5%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes voiceWaveBar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-cinema-pan {
+  animation: cinemaKenBurns 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-voice-bar {
+  animation: voiceWaveBar 650ms ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.eon-board-3d {
+  transform: perspective(1050px) rotateX(22deg) rotateZ(-2deg);
+  box-shadow:
+    0 28px 50px rgba(0, 0, 0, 0.62),
+    0 10px 0 #1f1b16,
+    0 0 0 2px rgba(212, 161, 53, 0.45);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.eon-board-flat {
+  transform: perspective(1050px) rotateX(0deg) rotateZ(0deg);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.48);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /* ============================================================================
-   CHESS EON BLACK & GOLD THEME (Default — Warm Obsidian + Burnished Gold)
+   CHESS EON ROYAL OBSIDIAN MULTI-ACCENT THEME
+   Deep Slate + Burnished Gold + Emerald + Sapphire + Rose + Violet Accents
    ============================================================================ */
 html.theme-eon-gold,
 html.theme-eon-gold body {
   background:
-    radial-gradient(1100px 520px at 14% -8%, rgba(212, 161, 53, 0.11), transparent 62%),
-    radial-gradient(840px 440px at 92% 4%, rgba(212, 161, 53, 0.05), transparent 60%),
-    linear-gradient(180deg, #272522 0%, #201e1c 100%);
-  color: #f5f3ee;
+    radial-gradient(1100px 540px at 10% -6%, rgba(212, 161, 53, 0.14), transparent 62%),
+    radial-gradient(960px 500px at 92% 4%, rgba(56, 189, 248, 0.13), transparent 60%),
+    radial-gradient(880px 460px at 50% 102%, rgba(16, 185, 129, 0.11), transparent 64%),
+    linear-gradient(180deg, #11161f 0%, #0c1017 100%);
+  color: #f4f7fb;
 }
 
 html.theme-eon-gold .bg-\[\#0D1117\],
 html.theme-eon-gold .bg-\[\#0d1117\] {
-  background-color: #191816;
+  background-color: #101620;
 }
 
 html.theme-eon-gold .bg-\[\#131820\],
 html.theme-eon-gold .bg-\[\#131820\]\/90 {
-  background-color: #1f1d1a;
+  background-color: #151c27;
 }
 
 html.theme-eon-gold .bg-\[\#161B22\] {
-  background-color: #24221f;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(240, 201, 94, 0.07);
+  background-color: #18202c;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(148, 184, 232, 0.08);
 }
 
 html.theme-eon-gold .bg-\[\#21262D\],
 html.theme-eon-gold .bg-\[\#1F242B\],
 html.theme-eon-gold .bg-\[\#1B222C\] {
-  background-color: #302d28;
+  background-color: #222d3d;
 }
 
 html.theme-eon-gold .hover\:bg-\[\#30363D\]:hover,
@@ -99,35 +196,40 @@ html.theme-eon-gold .hover\:bg-\[\#2C333C\]:hover,
 html.theme-eon-gold .hover\:bg-\[\#2D333B\]:hover,
 html.theme-eon-gold .hover\:bg-\[\#1A2029\]:hover,
 html.theme-eon-gold .hover\:bg-\[\#1B222C\]:hover {
-  background-color: #413d37;
+  background-color: #2d3b4f;
 }
 
+/* Restored true Emerald Green for active/success surfaces */
 html.theme-eon-gold .bg-\[\#1A2D23\],
 html.theme-eon-gold .bg-\[\#1D2E25\],
 html.theme-eon-gold .bg-\[\#1D2D24\],
 html.theme-eon-gold .bg-\[\#12261C\],
 html.theme-eon-gold .bg-\[\#17281F\] {
-  background-color: #2f2818;
-  background-image: linear-gradient(135deg, rgba(212, 161, 53, 0.14), rgba(212, 161, 53, 0.04));
+  background-color: #102a21;
+  background-image: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(56, 189, 248, 0.05));
 }
 
+/* Vibrant Emerald Primary CTA with crisp 3D depth & glow */
 html.theme-eon-gold .bg-\[\#22C55E\] {
-  background-color: #d4a135;
-  background-image: linear-gradient(180deg, #f0c95e 0%, #cf9826 100%);
-  color: #161105;
-  box-shadow: 0 3px 0 #8a6210, 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background-color: #10b981;
+  background-image: linear-gradient(180deg, #34d399 0%, #059669 100%);
+  color: #032218;
+  box-shadow:
+    0 3px 0 #046c4e,
+    0 8px 20px rgba(16, 185, 129, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 html.theme-eon-gold .hover\:bg-\[\#16A34A\]:hover,
 html.theme-eon-gold .hover\:bg-\[\#22C55E\]:hover {
-  background-color: #e3b247;
-  background-image: linear-gradient(180deg, #f6d577 0%, #dca530 100%);
-  color: #140f04;
+  background-color: #22c55e;
+  background-image: linear-gradient(180deg, #6ee7b7 0%, #10b981 100%);
+  color: #021c14;
 }
 
 html.theme-eon-gold .text-\[\#052E16\],
 html.theme-eon-gold .hover\:text-\[\#052E16\]:hover {
-  color: #161105;
+  color: #032218;
 }
 
 html.theme-eon-gold .border-\[\#2A323D\],
@@ -136,45 +238,57 @@ html.theme-eon-gold .border-\[\#30363D\],
 html.theme-eon-gold .border-\[\#2C3643\],
 html.theme-eon-gold .border-\[\#3B434E\],
 html.theme-eon-gold .divide-\[\#242B35\] > :not(:last-child) {
-  border-color: #3a3630;
+  border-color: #293547;
 }
 
 html.theme-eon-gold .border-\[\#22C55E\],
 html.theme-eon-gold .border-\[\#22C55E\]\/40 {
-  border-color: rgba(212, 161, 53, 0.72);
+  border-color: rgba(16, 185, 129, 0.65);
 }
 
 html.theme-eon-gold .hover\:border-\[\#444C56\]:hover,
 html.theme-eon-gold .hover\:border-\[\#3D4754\]:hover,
 html.theme-eon-gold .hover\:border-\[\#3B4654\]:hover {
-  border-color: rgba(212, 161, 53, 0.55);
+  border-color: rgba(56, 189, 248, 0.52);
 }
 
 html.theme-eon-gold .text-\[\#F0F3F6\],
 html.theme-eon-gold .text-\[\#EEF2F6\],
 html.theme-eon-gold .text-\[\#F0FDF4\] {
-  color: #f7f5f0;
+  color: #f4f7fb;
 }
 
 html.theme-eon-gold .text-\[\#C9D1D9\],
 html.theme-eon-gold .text-\[\#9BA6B2\] {
-  color: #d0ccc4;
+  color: #b8c5d6;
 }
 
 html.theme-eon-gold .text-\[\#8B949E\],
 html.theme-eon-gold .text-\[\#7D8794\],
 html.theme-eon-gold .text-\[\#6E7681\] {
-  color: #9e9990;
+  color: #8b9bb0;
 }
 
 html.theme-eon-gold .text-\[\#22C55E\],
 html.theme-eon-gold .text-\[\#86EFAC\],
 html.theme-eon-gold .text-\[\#BBF7D0\] {
-  color: #eab949;
+  color: #4ade80;
 }
 
 html.theme-eon-gold .accent-\[\#22C55E\] {
-  accent-color: #d4a135;
+  accent-color: #10b981;
+}
+
+/* Smooth high-DPI rendering for illustrations, covers, and vector chess pieces */
+img {
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+svg {
+  shape-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* ============================================================================

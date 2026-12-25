@@ -116,7 +116,7 @@ export function CommandPalette({
       {
         id: 'qa-learn-quiz',
         group: 'Quick Actions',
-        title: 'Personalized Lessons & 16-Puzzle Quiz',
+        title: 'Personalized Lessons & 40-Puzzle Quiz',
         subtitle: 'Adaptive study plan built from your diagnostic results',
         keywords: 'quiz placement personalized lessons study plan learn test',
         icon: 'learn',

@@ -677,10 +677,10 @@ export function AccountGate({
 
   return (
     <div
-      className="min-h-dvh text-[#F5F3EE] flex flex-col justify-between relative overflow-x-hidden"
+      className="min-h-dvh text-[#F5F7FA] flex flex-col justify-between relative overflow-x-hidden"
       style={{
         background:
-          'radial-gradient(1100px 580px at 15% 10%, rgba(212, 161, 53, 0.18), transparent 60%), radial-gradient(880px 520px at 88% 88%, rgba(212, 161, 53, 0.10), transparent 58%), linear-gradient(180deg, #161411 0%, #0D0C0A 100%)',
+          'radial-gradient(1080px 560px at 12% 8%, rgba(212, 161, 53, 0.16), transparent 60%), radial-gradient(920px 520px at 90% 14%, rgba(56, 189, 248, 0.14), transparent 58%), radial-gradient(880px 460px at 52% 96%, rgba(16, 185, 129, 0.12), transparent 62%), linear-gradient(180deg, #0F141C 0%, #0A0E14 100%)',
       }}
     >
       {/* Subtle architectural chessboard horizon grid */}
@@ -689,7 +689,7 @@ export function AccountGate({
         className="pointer-events-none fixed inset-0 opacity-[0.032]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, #D4A135 1px, transparent 1px), linear-gradient(to bottom, #D4A135 1px, transparent 1px)',
+            'linear-gradient(to right, #38BDF8 1px, transparent 1px), linear-gradient(to bottom, #D4A135 1px, transparent 1px)',
           backgroundSize: '72px 72px',
         }}
       />
@@ -697,8 +697,8 @@ export function AccountGate({
       {/* Main Split Showcase & Auth Surface (expands full width during Skill Quiz for tablets/PC/phones) */}
       <div className="relative z-10 flex-1 flex items-center justify-center px-3 sm:px-6 lg:px-10 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         {isQuizFocus ? (
-          <div className="w-full max-w-[1040px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-[#3B3429] bg-[#191714]/95 backdrop-blur-md shadow-[0_38px_110px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(246,213,119,0.16)] animate-panel-in p-4 sm:p-7 lg:p-9 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2E2921] pb-4">
+          <div className="w-full max-w-[1040px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-[#2C3A4E] bg-[#141B25]/95 backdrop-blur-md shadow-[0_38px_110px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(148,184,232,0.12)] animate-panel-in p-4 sm:p-7 lg:p-9 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#253244] pb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <ChessComBrandLogo uiTheme={starterTheme} religion={starterReligion} />
               </div>
@@ -706,8 +706,8 @@ export function AccountGate({
                 <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#FCFBF7] leading-tight">
                   {pendingGoogle ? 'Finish Google Setup' : 'Adaptive Placement & Lesson Quiz'}
                 </h2>
-                <p className="text-[11px] sm:text-xs text-[#9E988E]">
-                  16 adaptive puzzles + quick self-check · Calibrates 100–2000 Elo & tailors lessons
+                <p className="text-[11px] sm:text-xs text-[#9BA6B2]">
+                  40 adaptive puzzles + quick self-check · Pinpoint online Elo (100–1800)
                 </p>
               </div>
             </div>
@@ -1070,7 +1070,7 @@ export function AccountGate({
                 </h2>
                 <p className="text-xs sm:text-[13px] text-[#9E988E] leading-relaxed">
                   {pendingGoogle || (mode === 'register' && registerStep === 'quiz')
-                    ? 'Solve 6 quick puzzles to earn your starting Elo (100–700). Takebacks are enabled.'
+                    ? 'Take the 40-puzzle adaptive diagnostic to earn a pinpoint starting Elo (100–1800).'
                     : mode === 'login'
                       ? 'Pick up your ratings, streak, openings, and saved games.'
                       : 'Sign in with Google in one tap, or pick a username below.'}
@@ -1515,7 +1515,7 @@ export function AccountGate({
                       </button>
 
                       <p className="text-[11px] text-center text-[#787268]">
-                        Step 1 of 2 · Next: 16 adaptive puzzles + self-check to personalize your Elo & lessons
+                        Step 1 of 2 · Next: 40 adaptive puzzles + self-check for pinpoint Elo & lessons
                       </p>
                     </form>
                   )}

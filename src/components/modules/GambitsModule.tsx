@@ -1025,7 +1025,46 @@ export function GambitsModule({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                  <div className="md:col-span-7">
+                  <div className="md:col-span-7 space-y-2.5">
+                    <div className="p-3 rounded-xl bg-[#0D1117] border border-[#242B35] text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#F0F3F6] inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-sm border border-[#4B5563] ${
+                              activeLine.side === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                            }`}
+                          />
+                          Play as {activeLine.side === 'w' ? 'White' : 'Black'}
+                        </span>
+                        <span className="font-mono text-[11px] text-[#FACC15] tabular-nums">
+                          Move {Math.min(plyIndex + 1, activeLine.moves.length)} / {activeLine.moves.length}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#C9D1D9] leading-snug">{feedback.text}</p>
+                    </div>
+
+                    {lineCompleted && (
+                      <div className="p-3 rounded-xl bg-[#12261C] border border-[#22C55E]/60 text-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 animate-modal-in">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#86EFAC]">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          Line Mastered! ({Math.max(40, 100 - mistakesInLine * 20)}%)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = recordSrsReview(activeLine.id, mistakesInLine === 0 ? 4 : 3);
+                            setSrsMap((prev) => ({...prev, [activeLine.id]: updated}));
+                            const idx = allLines.findIndex((l) => l.id === activeLine.id);
+                            const next = allLines[(idx + 1) % allLines.length];
+                            startDrill(next);
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          Next Line
+                        </button>
+                      </div>
+                    )}
+
                     <InteractiveChessboard
                       fen={drillFen}
                       settings={settings}

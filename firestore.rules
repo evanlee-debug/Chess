@@ -28,6 +28,17 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isMod() {
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'gugfghdgg@gmail.com';
+    }
+
+    function isValidGrantId(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -239,6 +250,74 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSubGrant(data, grantId) {
+      return data.keys().hasAll([
+          'id', 'recipientEmail', 'recipientLabel', 'plan', 'active',
+          'grantedByUid', 'grantedByEmail', 'durationDays', 'expiresAtMs',
+          'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recipientEmail', 'recipientLabel', 'plan', 'active',
+          'grantedByUid', 'grantedByEmail', 'durationDays', 'expiresAtMs',
+          'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidGrantId(data.id) && data.id == grantId
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160
+        && data.recipientLabel is string && data.recipientLabel.size() <= 48
+        && data.plan == 'creator_pass'
+        && data.active is bool
+        && isValidId(data.grantedByUid) && data.grantedByUid == request.auth.uid
+        && data.grantedByEmail is string && data.grantedByEmail.size() >= 3 && data.grantedByEmail.size() <= 160
+        && data.grantedByEmail.lower() == 'gugfghdgg@gmail.com'
+        && data.durationDays is int && data.durationDays in [0, 7, 30, 90, 365]
+        && data.expiresAtMs is int && data.expiresAtMs >= 0 && data.expiresAtMs <= 4102444800000
+        && data.note is string && data.note.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonetizationConfig(data) {
+      return data.keys().hasAll([
+          'cashappTag', 'priceMonthlyCents', 'sponsorEnabled', 'sponsorName',
+          'sponsorHeadline', 'sponsorBody', 'sponsorUrl', 'sponsorCta', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cashappTag', 'priceMonthlyCents', 'sponsorEnabled', 'sponsorName',
+          'sponsorHeadline', 'sponsorBody', 'sponsorUrl', 'sponsorCta', 'updatedAt'
+        ])
+        && data.cashappTag is string && data.cashappTag.size() <= 32
+        && data.priceMonthlyCents is int && data.priceMonthlyCents >= 100 && data.priceMonthlyCents <= 9900
+        && data.sponsorEnabled is bool
+        && data.sponsorName is string && data.sponsorName.size() <= 64
+        && data.sponsorHeadline is string && data.sponsorHeadline.size() <= 100
+        && data.sponsorBody is string && data.sponsorBody.size() <= 240
+        && data.sponsorUrl is string && data.sponsorUrl.size() <= 300
+        && (data.sponsorUrl == '' || data.sponsorUrl.matches('^https://.*'))
+        && data.sponsorCta is string && data.sponsorCta.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'recipientEmail', 'cashappHandle', 'durationDays',
+          'amountUsdCents', 'note', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'recipientEmail', 'cashappHandle', 'durationDays',
+          'amountUsdCents', 'note', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == requestId
+        && isValidId(data.uid)
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160
+        && data.cashappHandle is string && data.cashappHandle.size() >= 1 && data.cashappHandle.size() <= 40
+        && data.durationDays is int && data.durationDays in [0, 30, 365]
+        && data.amountUsdCents is int && data.amountUsdCents >= 100 && data.amountUsdCents <= 50000
+        && data.note is string && data.note.size() <= 140
+        && data.status in ['pending', 'approved', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function hasValidParentUser(userId) {
       return exists(/databases/$(database)/documents/users/$(userId))
         && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
@@ -247,6 +326,106 @@ service cloud.firestore {
     // Health connection check document (no PII)
     match /test/connection {
       allow get: if isSignedIn();
+    }
+
+    // Mod-gifted Creator Pass grants (single sub: videos + higher AI tokens)
+    match /subGrants/{grantId} {
+      allow get: if isValidGrantId(grantId)
+        && isVerifiedUser()
+        && (
+          isMod()
+          || resource == null
+          || (
+            'email' in request.auth.token
+            && request.auth.token.email is string
+            && existing().recipientEmail == request.auth.token.email.lower()
+          )
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isMod()
+          || (
+            'email' in request.auth.token
+            && request.auth.token.email is string
+            && existing().recipientEmail == request.auth.token.email.lower()
+          )
+        );
+
+      allow create: if isValidGrantId(grantId)
+        && isMod()
+        && isValidSubGrant(incoming(), grantId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidGrantId(grantId)
+        && isMod()
+        && isValidSubGrant(incoming(), grantId)
+        && incoming().id == existing().id
+        && incoming().recipientEmail == existing().recipientEmail
+        && incoming().grantedByUid == existing().grantedByUid
+        && incoming().grantedByEmail == existing().grantedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'recipientLabel', 'active', 'durationDays', 'expiresAtMs', 'note', 'updatedAt'
+        ]);
+
+      allow delete: if isValidGrantId(grantId) && isMod();
+    }
+
+    // Public zero-PII storefront settings (Cash App $cashtag & chess sponsor card)
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'monetization';
+
+      allow create: if isValidId(docId)
+        && docId == 'monetization'
+        && isMod()
+        && isValidMonetizationConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId)
+        && docId == 'monetization'
+        && isMod()
+        && isValidMonetizationConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'cashappTag', 'priceMonthlyCents', 'sponsorEnabled', 'sponsorName',
+          'sponsorHeadline', 'sponsorBody', 'sponsorUrl', 'sponsorCta', 'updatedAt'
+        ]);
+    }
+
+    // Cash App payment verification requests (created by verified player, approved by mod)
+    match /paymentRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isVerifiedUser()
+        && (isMod() || existing().uid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (isMod() || existing().uid == request.auth.uid);
+
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidPaymentRequest(incoming(), requestId)
+        && incoming().uid == request.auth.uid
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && incoming().recipientEmail == request.auth.token.email.lower()
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(requestId)
+        && isMod()
+        && isValidPaymentRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().recipientEmail == existing().recipientEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(requestId) && isMod();
     }
 
     // Public zero-PII competitive leaderboard standings

@@ -263,7 +263,7 @@ export function SettingsDrawer({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileErr, setProfileErr] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const {isInstalled, isIOS} = usePWAInstall();
+  const {isInstalled} = usePWAInstall();
   const activeReligion: ReligionId = settings.religion ?? 'secular';
   const brand = getReligionBrand(activeReligion);
   const appOriginUrl = typeof window !== 'undefined' ? window.location.origin : '';
@@ -1069,10 +1069,10 @@ export function SettingsDrawer({
                 </button>
               )}
 
-              {/* Standalone App Install */}
-              {!isInstalled && !isIOS && (
+              {/* Standalone App Install (iPhone, Android & Computer) */}
+              {!isInstalled && (
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-[#9BA6B2]">Standalone Website & App</label>
+                  <label className="text-xs font-semibold text-[#9BA6B2]">Put App on iPhone, Android, or Computer</label>
                   <PWAInstallButton religion={activeReligion} />
                 </div>
               )}

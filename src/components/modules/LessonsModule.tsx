@@ -19,8 +19,15 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import {GAMBIT_LIBRARY} from '../../catalog/gambits';
 import {CHESS_LESSONS, TACTIC_PATTERNS_20, type TacticPatternLesson} from '../../catalog/lessons';
-import type {BoardArrow, ChessLesson, ChessSettings} from '../../types/chess';
+import {
+  TREE_OF_LIFE_MAP,
+  TREE_OF_LIFE_NODES,
+  getTreeNodeStatus,
+  type TreeNodeDef,
+} from '../../catalog/skillTree';
+import type {BoardArrow, ChessLesson, ChessSettings, GambitLine} from '../../types/chess';
 import {notifyApp} from '../../utils/appNotify';
 import {
   buildPersonalizedLessonPlan,
@@ -31,13 +38,26 @@ import {playChessSound} from '../../utils/sound';
 import {InteractiveChessboard} from '../InteractiveChessboard';
 import {PieceSvg} from '../PieceSvg';
 import {PlacementQuiz} from '../PlacementQuiz';
-import {SkillTreePath, type SkillTreeNode, type SkillTreeTier} from '../SkillTreePath';
+import {TreeGambitDrill} from '../TreeGambitDrill';
+import {TreeOfLifeGraph} from '../TreeOfLifeGraph';
 
 const TACTICS_20_STORAGE_KEY = 'chess_tactics_20_learned_v1';
+const TREE_GAMBITS_STORAGE_KEY = 'chesseon_tree_gambits_v1';
 
 function loadLearnedTactics(): string[] {
   try {
     const raw = window.localStorage.getItem(TACTICS_20_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadMasteredGambits(): string[] {
+  try {
+    const raw = window.localStorage.getItem(TREE_GAMBITS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -321,11 +341,36 @@ export function LessonsModule({
   onOpenCheckmates,
 }: LessonsModuleProps) {
   const [tab, setTab] = useState<'path' | 'tactics20' | 'basics' | 'vision'>('path');
-  const [freeBrowseMode, setFreeBrowseMode] = useState(true);
+  const [freeBrowseMode, setFreeBrowseMode] = useState(false);
   const [showQuizModal, setShowQuizModal] = useState(false);
 
-  // 20 Tactical Patterns State
+  // 20 Tactical Patterns & Tree Gambits State
   const [learnedTactics, setLearnedTactics] = useState<string[]>(() => loadLearnedTactics());
+  const [masteredGambits, setMasteredGambits] = useState<string[]>(() => loadMasteredGambits());
+  const [activeTreeNodeId, setActiveTreeNodeId] = useState<string | null>(null);
+  const [activeStageKind, setActiveStageKind] = useState<'lesson' | 'gambit'>('lesson');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TREE_GAMBITS_STORAGE_KEY, JSON.stringify(masteredGambits));
+    } catch {
+      // ignore storage failure
+    }
+  }, [masteredGambits]);
+
+  const markGambitMastered = useCallback((lineId: string) => {
+    setMasteredGambits((prev) => (prev.includes(lineId) ? prev : [...prev, lineId]));
+  }, []);
+
+  const completedTreeNodeIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const node of TREE_OF_LIFE_NODES) {
+      if (node.kind === 'lesson' && completedLessons.includes(node.refId)) set.add(node.id);
+      if (node.kind === 'tactic' && learnedTactics.includes(node.refId)) set.add(node.id);
+      if (node.kind === 'gambit' && masteredGambits.includes(node.refId)) set.add(node.id);
+    }
+    return set;
+  }, [completedLessons, learnedTactics, masteredGambits]);
 
   // Personalized study plan derived from synced quiz profile + completed progress
   const personalizedPlan = useMemo(
@@ -908,7 +953,7 @@ export function LessonsModule({
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#141005] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer touch-manipulation"
           >
             <Target className="w-4 h-4" />
-            {personalizedPlan.hasQuiz ? 'Retake 16-Puzzle Quiz' : 'Take 16-Puzzle Skill Quiz'}
+            {personalizedPlan.hasQuiz ? 'Retake 40-Puzzle Quiz' : 'Take 40-Puzzle Skill Quiz'}
           </button>
         </div>
 
@@ -1024,7 +1069,7 @@ export function LessonsModule({
               <div className="flex items-center justify-between gap-2 border-b border-[#242B35] pb-3">
                 <div>
                   <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#F0F3F6]">
-                    Adaptive 16-Puzzle Skill Check
+                    Adaptive 40-Puzzle Skill Check
                   </h2>
                   <p className="text-[11px] sm:text-xs text-[#9BA6B2]">
                     Re-calibrates your strengths and updates your personalized lesson order
@@ -1075,12 +1120,139 @@ export function LessonsModule({
 
       {tab === 'path' ? (
         <div className="space-y-6">
-          {/* Interactive Active Lesson Studio */}
+          {/* Interactive Active Node Studio (Lesson OR Gambit Variation Drill) */}
+          {(() => {
+            const activeGambitNode =
+              activeStageKind === 'gambit' && activeTreeNodeId
+                ? TREE_OF_LIFE_MAP[activeTreeNodeId] ?? null
+                : null;
+            const activeGambitLine: GambitLine | null = activeGambitNode
+              ? GAMBIT_LIBRARY.find((g) => g.id === activeGambitNode.refId) ?? null
+              : null;
+
+            if (activeGambitNode && activeGambitLine) {
+              const nextUnlockedAfterGambit = TREE_OF_LIFE_NODES.find((n) => {
+                if (n.id === activeGambitNode.id) return false;
+                if (completedTreeNodeIds.has(n.id)) return false;
+                const st = getTreeNodeStatus(
+                  n,
+                  new Set([...completedTreeNodeIds, activeGambitNode.id]),
+                  null,
+                  new Set(),
+                  !freeBrowseMode,
+                );
+                return st.unlocked && n.requires.includes(activeGambitNode.id);
+              }) ?? TREE_OF_LIFE_NODES.find((n) => !completedTreeNodeIds.has(n.id) && n.id !== activeGambitNode.id);
+
+              return (
+                <div ref={lessonStageRef}>
+                  <TreeGambitDrill
+                    line={activeGambitLine}
+                    variationTag={activeGambitNode.variationTag}
+                    settings={settings}
+                    alreadyMastered={masteredGambits.includes(activeGambitLine.id)}
+                    onMastered={markGambitMastered}
+                    nextNodeTitle={nextUnlockedAfterGambit?.title}
+                    onNextNode={
+                      nextUnlockedAfterGambit
+                        ? () => {
+                            setActiveTreeNodeId(nextUnlockedAfterGambit.id);
+                            if (nextUnlockedAfterGambit.kind === 'lesson') {
+                              const idx = CHESS_LESSONS.findIndex(
+                                (l) => l.id === nextUnlockedAfterGambit.refId,
+                              );
+                              if (idx >= 0) {
+                                setActiveStageKind('lesson');
+                                selectLesson(idx);
+                              }
+                            } else if (nextUnlockedAfterGambit.kind === 'tactic') {
+                              const idx = TACTIC_PATTERNS_20.findIndex(
+                                (t) => t.id === nextUnlockedAfterGambit.refId,
+                              );
+                              if (idx >= 0) {
+                                setTab('tactics20');
+                                selectTacticPattern(idx);
+                              }
+                            } else {
+                              setActiveStageKind('gambit');
+                            }
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              );
+            }
+
+            return (
           <div
             ref={lessonStageRef}
             className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-6 space-y-2.5">
+              <div className="p-3 rounded-xl bg-[#0D1117] border border-[#242B35] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+                  <span className="font-bold text-[#22C55E]">
+                    {activeLesson.title} · Exercise {stepIdx + 1}/{activeLesson.steps.length}
+                  </span>
+                  <span className="text-[#FACC15] inline-flex items-center gap-1 normal-case tracking-normal font-bold">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-sm border border-[#4B5563] ${
+                        stepOrientation === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                      }`}
+                    />
+                    {stepOrientation === 'w' ? 'White' : 'Black'} to move
+                  </span>
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-[#F0F3F6] leading-snug">
+                  {activeStep.title}
+                </div>
+                {!stepSolved && (
+                  <p className="text-[11px] text-[#C9D1D9] leading-snug">{feedback}</p>
+                )}
+              </div>
+
+              {stepSolved && (
+                <div className="p-3 rounded-xl bg-[#12261C] border border-[#22C55E]/60 text-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 animate-modal-in">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0 mt-0.5" />
+                    <div className="min-w-0 text-xs">
+                      <div className="font-extrabold">Correct!</div>
+                      <div className="text-[11px] opacity-90 line-clamp-2">{feedback}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (stepIdx + 1 < activeLesson.steps.length) {
+                        setStepIdx((s) => s + 1);
+                      } else if (lessonIdx + 1 < CHESS_LESSONS.length) {
+                        setLessonIdx((l) => l + 1);
+                        setStepIdx(0);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {stepIdx + 1 < activeLesson.steps.length ? (
+                      <>
+                        Next ({stepIdx + 2}/{activeLesson.steps.length})
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : lessonIdx + 1 < CHESS_LESSONS.length ? (
+                      <>
+                        Next Lesson
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        <Award className="w-3.5 h-3.5" />
+                        Mastered!
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               <InteractiveChessboard
                 fen={fen}
                 settings={settings}
@@ -1216,176 +1388,54 @@ export function LessonsModule({
               </div>
             </div>
           </div>
+            );
+          })()}
 
-          {/* Interactive Branching Chess Mastery Tree */}
+          {/* Interactive 54-Node Tree of Life Skill Tree */}
           {(() => {
-            const buildLessonNodes = (lessons: ChessLesson[]): SkillTreeNode[] =>
-              lessons.map((lesson) => {
-                const globalIdx = CHESS_LESSONS.findIndex((l) => l.id === lesson.id);
-                const unlocked = isLessonUnlocked(globalIdx);
-                const done = completedLessons.includes(lesson.id);
-                const isSelected = globalIdx === lessonIdx;
-                const isNextFrontier = globalIdx === frontierIdx && !done;
-                const isRec = recommendedLessonIds.has(lesson.id);
-
-                const status: SkillTreeNode['status'] = done
-                  ? 'completed'
-                  : !unlocked
-                    ? 'locked'
-                    : isSelected
-                      ? 'active'
-                      : isRec || isNextFrontier
-                        ? 'recommended'
-                        : 'unlocked';
-
-                return {
-                  id: lesson.id,
-                  title: lesson.title,
-                  subtitle: lesson.summary,
-                  meta: `${lesson.steps.length} drills · ${lesson.isMilestone ? 'Crown' : lesson.level}`,
-                  status,
-                  isMilestone: Boolean(lesson.isMilestone),
-                  badge: done
-                    ? 'DONE'
-                    : isRec
-                      ? 'FOR YOU'
-                      : isNextFrontier
-                        ? 'NEXT'
-                        : undefined,
-                  icon: lesson.pieceIcon ? (
-                    <div className="w-6 h-6">
-                      <PieceSvg type={lesson.pieceIcon} color="w" styleId={settings.pieceStyle} />
-                    </div>
-                  ) : (
-                    <GraduationCap className="w-4 h-4" />
-                  ),
-                  onClick: () => {
-                    if (unlocked) selectLesson(globalIdx);
-                  },
-                };
-              });
-
-            const getRow = (rowId: string) => rows.find((r) => r.rowId === rowId);
-            const rFund = getRow('row-fundamentals') ?? rows[0];
-            const rMates = getRow('row-mates') ?? rows[1];
-            const rTactics = getRow('row-tactics') ?? rows[2];
-            const rGambits = getRow('row-gambits') ?? rows[3];
-            const rEndgames = getRow('row-endgames') ?? rows[4];
-
-            const tiers: SkillTreeTier[] = [];
-            if (rFund) {
-              tiers.push({
-                id: 'tier-trunk',
-                kind: 'trunk',
-                branches: [
-                  {
-                    id: rFund.rowId,
-                    label: rFund.rowTitle,
-                    subtitle: rFund.rowSubtitle,
-                    accentColor: '#38BDF8',
-                    nodes: buildLessonNodes(rFund.lessons),
-                  },
-                ],
-              });
+            const recommendedTreeNodeIds = new Set<string>();
+            for (const n of TREE_OF_LIFE_NODES) {
+              if (n.kind === 'lesson' && recommendedLessonIds.has(n.refId)) {
+                recommendedTreeNodeIds.add(n.id);
+              }
             }
-            if (rMates && rTactics) {
-              tiers.push({
-                id: 'tier-combat',
-                kind: 'split',
-                title: 'Choose Your Combat Branch',
-                branches: [
-                  {
-                    id: rMates.rowId,
-                    label: rMates.rowTitle,
-                    subtitle: rMates.rowSubtitle,
-                    accentColor: '#F87171',
-                    nodes: buildLessonNodes(rMates.lessons),
-                  },
-                  {
-                    id: rTactics.rowId,
-                    label: rTactics.rowTitle,
-                    subtitle: rTactics.rowSubtitle,
-                    accentColor: '#FACC15',
-                    nodes: buildLessonNodes(rTactics.lessons),
-                  },
-                ],
-              });
-            }
-            if (rGambits && rEndgames) {
-              tiers.push({
-                id: 'tier-mastery',
-                kind: 'split',
-                title: 'Openings & Endgame Branches',
-                branches: [
-                  {
-                    id: rGambits.rowId,
-                    label: rGambits.rowTitle,
-                    subtitle: rGambits.rowSubtitle,
-                    accentColor: '#D4A135',
-                    nodes: buildLessonNodes(rGambits.lessons),
-                  },
-                  {
-                    id: rEndgames.rowId,
-                    label: rEndgames.rowTitle,
-                    subtitle: rEndgames.rowSubtitle,
-                    accentColor: '#A78BFA',
-                    nodes: buildLessonNodes(rEndgames.lessons),
-                  },
-                ],
-              });
-            }
-            tiers.push({
-              id: 'tier-bonus',
-              kind: 'split',
-              title: 'Side Branches & Deep Training',
-              branches: [
-                {
-                  id: 'branch-tactics20',
-                  label: '20 Tactical Patterns',
-                  subtitle: 'Forks, deflection, x-ray & famous mates',
-                  accentColor: '#FB923C',
-                  nodes: [
-                    {
-                      id: 'node-tactics20',
-                      title: 'Open 20 Pattern Branch',
-                      subtitle: 'Visual mini-board drills for every key tactic',
-                      meta: `${learnedTactics.length}/20 learned`,
-                      status:
-                        learnedTactics.length >= 20 ? 'completed' : 'unlocked',
-                      progressDone: learnedTactics.length,
-                      progressTotal: 20,
-                      icon: <Target className="w-4 h-4 text-[#FB923C]" />,
-                      onClick: () => setTab('tactics20'),
-                    },
-                  ],
-                },
-                {
-                  id: 'branch-basics',
-                  label: 'Basics & Piece Rules',
-                  subtitle: 'Castling, en passant, promotion & draws',
-                  accentColor: '#38BDF8',
-                  nodes: [
-                    {
-                      id: 'node-basics',
-                      title: 'Open Piece Rules Branch',
-                      subtitle: 'Interactive sandbox for every chess rule',
-                      meta: `${BASIC_TOPICS.length} interactive topics`,
-                      status: 'unlocked',
-                      icon: <BookOpen className="w-4 h-4 text-[#38BDF8]" />,
-                      onClick: () => setTab('basics'),
-                    },
-                  ],
-                },
-              ],
-            });
+            const effectiveActiveNodeId =
+              activeTreeNodeId ??
+              TREE_OF_LIFE_NODES.find(
+                (n) => n.kind === 'lesson' && n.refId === activeLesson.id,
+              )?.id ??
+              null;
+
+            const handleSelectTreeNode = (node: TreeNodeDef) => {
+              setActiveTreeNodeId(node.id);
+              if (node.kind === 'lesson') {
+                const idx = CHESS_LESSONS.findIndex((l) => l.id === node.refId);
+                if (idx >= 0) {
+                  setActiveStageKind('lesson');
+                  selectLesson(idx);
+                }
+              } else if (node.kind === 'gambit') {
+                setActiveStageKind('gambit');
+                window.setTimeout(() => {
+                  lessonStageRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+                }, 60);
+              } else if (node.kind === 'tactic') {
+                const idx = TACTIC_PATTERNS_20.findIndex((t) => t.id === node.refId);
+                if (idx >= 0) {
+                  setTab('tactics20');
+                  selectTacticPattern(idx);
+                }
+              }
+            };
 
             return (
-              <SkillTreePath
-                rootTitle="Chess Mastery Skill Tree"
-                rootSubtitle="Follow the trunk, pick your branches, and conquer every crown"
-                doneCount={completedLessons.length}
-                totalCount={CHESS_LESSONS.length}
-                tiers={tiers}
+              <TreeOfLifeGraph
+                completedNodeIds={completedTreeNodeIds}
+                activeNodeId={effectiveActiveNodeId}
+                recommendedNodeIds={recommendedTreeNodeIds}
+                strictGating={!freeBrowseMode}
+                onToggleStrictGating={() => setFreeBrowseMode((v) => !v)}
+                onSelectNode={handleSelectTreeNode}
               />
             );
           })()}
@@ -1440,7 +1490,61 @@ export function LessonsModule({
             ref={tacticStageRef}
             className="bg-[#161B22] border border-[#2A323D] rounded-xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-6 space-y-2.5">
+              <div className="p-3 rounded-xl bg-[#0D1117] border border-[#242B35] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+                  <span className="font-bold text-[#F5C451]">
+                    Tactic {activeTactic.number}/20 · {activeTactic.title}
+                  </span>
+                  <span className="text-[#FACC15] inline-flex items-center gap-1 normal-case tracking-normal font-bold">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-sm border border-[#4B5563] ${
+                        tacticOrientation === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                      }`}
+                    />
+                    {tacticOrientation === 'w' ? 'White' : 'Black'} to move
+                  </span>
+                </div>
+                {!tacticSolved && (
+                  <p className="text-xs text-[#C9D1D9] leading-snug">{tacticFeedback}</p>
+                )}
+              </div>
+
+              {tacticSolved && (
+                <div className="p-3 rounded-xl bg-[#12261C] border border-[#22C55E]/60 text-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 animate-modal-in">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0 mt-0.5" />
+                    <div className="min-w-0 text-xs">
+                      <div className="font-extrabold">Pattern Learned!</div>
+                      <div className="text-[11px] opacity-90 line-clamp-2">{tacticFeedback}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeTacticIdx + 1 < TACTIC_PATTERNS_20.length) {
+                        setActiveTacticIdx((i) => i + 1);
+                      } else {
+                        setActiveTacticIdx(0);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {activeTacticIdx + 1 < TACTIC_PATTERNS_20.length ? (
+                      <>
+                        Next Tactic
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        <Award className="w-3.5 h-3.5" />
+                        Practice Again
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               <InteractiveChessboard
                 fen={tacticFen}
                 settings={settings}
@@ -1661,7 +1765,29 @@ export function LessonsModule({
 
           {/* Playable Rule Breakdown & Board */}
           <div className="lg:col-span-8 bg-[#161B22] border border-[#2A323D] rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            <div className="md:col-span-7 space-y-3">
+            <div className="md:col-span-7 space-y-2.5">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#0D1117] border border-[#242B35] text-xs text-[#C9D1D9]">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#22C55E] text-[10px] font-mono uppercase tracking-wider">
+                    Try It · {activeBasic.title}
+                  </div>
+                  <div className="text-xs text-[#EEF2F6] leading-snug">{basicStatus}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const c = new Chess(activeBasic.fen);
+                    basicChessRef.current = c;
+                    setBasicFen(c.fen());
+                    setBasicLastMove(null);
+                    setBasicStatus(activeBasic.tryPrompt);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] font-semibold shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset Demo
+                </button>
+              </div>
               <InteractiveChessboard
                 fen={basicFen}
                 settings={{...settings, legalMoveDots: true}}
@@ -1672,23 +1798,6 @@ export function LessonsModule({
                 extraArrows={basicLastMove ? [] : activeBasic.arrows}
                 onMove={handleBasicMove}
               />
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0D1117] border border-[#242B35] text-xs text-[#C9D1D9]">
-                <span>{basicStatus}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const c = new Chess(activeBasic.fen);
-                    basicChessRef.current = c;
-                    setBasicFen(c.fen());
-                    setBasicLastMove(null);
-                    setBasicStatus(activeBasic.tryPrompt);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] font-semibold shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Reset Demo
-                </button>
-              </div>
             </div>
 
             <div className="md:col-span-5 space-y-4">

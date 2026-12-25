@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Chess, type PieceSymbol, type Square} from 'chess.js';
 import {
+  AlertTriangle,
   Award,
   BookOpen,
   ChevronFirst,
@@ -10,6 +11,8 @@ import {
   Clapperboard,
   Copy,
   Cpu,
+  Film,
+  Loader2,
   MessageSquare,
   RotateCcw,
   Send,
@@ -30,10 +33,22 @@ import type {
   MoveClassification,
 } from '../../types/chess';
 import {notifyApp} from '../../utils/appNotify';
+import {getMentorMascot} from '../../utils/mentorMascot';
 import {playChessSound} from '../../utils/sound';
 import {ChessEditStudio} from '../ChessEditStudio';
 import {InteractiveChessboard, type BoardSquareBadge} from '../InteractiveChessboard';
 import {OpeningExplorerWidget} from '../OpeningExplorerWidget';
+import {
+  WrongMovesVideoModal,
+  type AiReviewEpisode,
+  type MistakeBundle,
+} from '../WrongMovesVideoModal';
+
+import {
+  getAuthBearerHeaders,
+  useCreatorEntitlement,
+  type AiEntitlementState,
+} from '../../services/subscriptionService';
 
 const SAMPLE_OPERA_PGN =
   '1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#';
@@ -104,7 +119,7 @@ interface AnalysisModuleProps {
 }
 
 export function AnalysisModule({settings, initialPgn, onExploreReview}: AnalysisModuleProps) {
-  const [viewMode, setViewMode] = useState<'review' | 'studio'>('review');
+  const [viewMode, setViewMode] = useState<'review' | 'mistakes' | 'studio'>('review');
   const [pgnInput, setPgnInput] = useState(initialPgn || SAMPLE_OPERA_PGN);
   const [fenInput, setFenInput] = useState('');
   const [customStartFen, setCustomStartFen] = useState<string | undefined>(undefined);
@@ -123,6 +138,17 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
   const [chatQuestion, setChatQuestion] = useState('');
   const [chatMessages, setChatMessages] = useState<Array<{role: 'user' | 'coach'; text: string; fen?: string}>>([]);
   const [showExplorer, setShowExplorer] = useState(false);
+
+  // AI "What Did I Do Wrong?" + 3D Mascot Video Review state
+  const mascot = useMemo(() => getMentorMascot(settings.religion), [settings.religion]);
+  const {entitlement, userEmail, applyServerQuota} = useCreatorEntitlement();
+  const [aiReviewBusy, setAiReviewBusy] = useState(false);
+  const [aiReviewError, setAiReviewError] = useState('');
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiEpisodes, setAiEpisodes] = useState<Record<number, AiReviewEpisode>>({});
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [mistakeShowBefore, setMistakeShowBefore] = useState(true);
+  const [selectedMistakeIdx, setSelectedMistakeIdx] = useState(0);
 
   const exportSharePng = () => {
     const canvas = document.createElement('canvas');
@@ -188,6 +214,10 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
     setLoadError('');
     setRetryMode(false);
     setRetryTarget(null);
+    setAiSummary('');
+    setAiEpisodes({});
+    setAiReviewError('');
+    setSelectedMistakeIdx(0);
     try {
       const res = classifyGameMoves(pgnStr, startFen);
       setCustomStartFen(res.startingFen ?? startFen);
@@ -356,6 +386,119 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
     }
   };
 
+  const mistakeBundles: MistakeBundle[] = useMemo(() => {
+    const startFen = customStartFen ?? new Chess().fen();
+    const out: MistakeBundle[] = [];
+    for (let i = 0; i < analyzedMoves.length; i++) {
+      const m = analyzedMoves[i];
+      if (
+        m.classification !== 'blunder' &&
+        m.classification !== 'mistake' &&
+        m.classification !== 'inaccuracy'
+      ) {
+        continue;
+      }
+      const fenBefore = i === 0 ? startFen : analyzedMoves[i - 1].fenAfter;
+      let pvSan: string[] = [];
+      const bestArrows: BoardArrow[] = [];
+      try {
+        const lines = getMultiPvAnalysis(fenBefore, 1, 2);
+        pvSan = lines[0]?.pvSan ?? [];
+        const probe = new Chess(fenBefore);
+        const seq = pvSan.length > 0 ? pvSan.slice(0, 2) : m.bestMoveSan ? [m.bestMoveSan] : [];
+        for (let k = 0; k < seq.length; k++) {
+          const mv = probe.move(seq[k]);
+          if (!mv) break;
+          bestArrows.push({
+            from: mv.from,
+            to: mv.to,
+            color: k === 0 ? 'green' : 'yellow',
+          });
+        }
+      } catch {
+        // ignore illegal engine line edge cases
+      }
+      out.push({move: m, fenBefore, pvSan, bestArrows});
+    }
+    // Sort most impactful first while keeping game order readable
+    return out.slice(0, 8);
+  }, [analyzedMoves, customStartFen]);
+
+  const activeMistakeBundle = mistakeBundles[selectedMistakeIdx] ?? mistakeBundles[0] ?? null;
+
+  const wrongLinesArrows: BoardArrow[] = useMemo(() => {
+    if (!activeMistakeBundle) return [];
+    const list: BoardArrow[] = [
+      {
+        from: activeMistakeBundle.move.from,
+        to: activeMistakeBundle.move.to,
+        color: 'red',
+      },
+    ];
+    if (mistakeShowBefore) {
+      list.push(...activeMistakeBundle.bestArrows);
+    }
+    return list;
+  }, [activeMistakeBundle, mistakeShowBefore]);
+
+  const handleRunAiWrongMoves = async () => {
+    if (mistakeBundles.length === 0) return;
+    setAiReviewBusy(true);
+    setAiReviewError('');
+    try {
+      const authHeaders = await getAuthBearerHeaders();
+      const resp = await fetch('/api/ai/review-wrong-moves', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', ...authHeaders},
+        body: JSON.stringify({
+          religion: settings.religion ?? 'secular',
+          mentorName: mascot.mentorName,
+          playerName: 'Tommy',
+          mistakes: mistakeBundles.map((b) => ({
+            ply: b.move.ply,
+            moveNumber: b.move.moveNumber,
+            color: b.move.color,
+            playedSan: b.move.san,
+            playedFrom: b.move.from,
+            playedTo: b.move.to,
+            bestMoveSan: b.move.bestMoveSan,
+            cpLoss: b.move.cpLoss,
+            classification: b.move.classification,
+            pvSan: b.pvSan,
+          })),
+        }),
+      });
+      const data = (await resp.json()) as {
+        error?: string;
+        summary?: string;
+        episodes?: AiReviewEpisode[];
+        quota?: Partial<AiEntitlementState>;
+      };
+      if (data.quota) applyServerQuota(data.quota);
+      if (!resp.ok) {
+        setAiReviewError(data.error || 'Could not reach the AI coach right now.');
+        return;
+      }
+      setAiSummary(data.summary || '');
+      const map: Record<number, AiReviewEpisode> = {};
+      for (const ep of data.episodes ?? []) {
+        map[ep.ply] = ep;
+      }
+      setAiEpisodes(map);
+      notifyApp({
+        kind: 'correct',
+        title: `${mascot.mentorName} Reviewed Your Game!`,
+        subtitle: `Ready: ${Object.keys(map).length} move-by-move explanations & drawn arrows.`,
+      });
+    } catch (err) {
+      setAiReviewError(
+        err instanceof Error ? err.message : 'Network error reaching the AI review service.',
+      );
+    } finally {
+      setAiReviewBusy(false);
+    }
+  };
+
   const firstMistake = useMemo(
     () =>
       analyzedMoves.find(
@@ -463,9 +606,9 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
 
   return (
     <div className="space-y-4">
-      {/* Top Mode Bar: Game Review vs TikTok Chess Edit Studio */}
+      {/* Top Mode Bar: Game Review vs What Did I Do Wrong vs Chess Edit Studio */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#12141A] border border-[#252A34] rounded-xl px-4 py-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setViewMode('review')}
@@ -480,6 +623,28 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
           </button>
           <button
             type="button"
+            onClick={() => {
+              setViewMode('mistakes');
+              setRetryMode(false);
+              if (mistakeBundles.length > 0) {
+                const target = mistakeBundles[selectedMistakeIdx] ?? mistakeBundles[0];
+                setPlyCursor(mistakeShowBefore ? target.move.ply - 1 : target.move.ply);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+              viewMode === 'mistakes'
+                ? 'bg-[#D4A135] text-[#111318]'
+                : 'bg-[#191D26] text-[#FDE68A] hover:text-white border border-[#D4A135]/30'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            What Did I Do Wrong?
+            {mistakeBundles.length > 0 && (
+              <span className="font-mono text-[10px] opacity-85">({mistakeBundles.length})</span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('studio')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
               viewMode === 'studio'
@@ -491,13 +656,223 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
             Chess Edit Studio
           </button>
         </div>
-        <span className="text-xs text-[#8B949E]">
-          {analyzedMoves.length} plies analyzed · Click any move or eval graph point
-        </span>
+        <button
+          type="button"
+          onClick={() => setVideoModalOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+        >
+          <Film className="w-3.5 h-3.5" />
+          3D {mascot.mentorName} & Tommy Video
+        </button>
       </div>
 
       {viewMode === 'studio' ? (
         <ChessEditStudio settings={settings} customPgn={pgnInput} customTitle="Reviewed Game Edit" />
+      ) : viewMode === 'mistakes' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Board with Drawn Red Wrong Line & Emerald Best Line Arrows */}
+          <div className="lg:col-span-7 flex flex-col items-center gap-3">
+            {activeMistakeBundle ? (
+              <>
+                <div className="w-full max-w-[540px] flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#161B22] border border-[#2A323D] text-xs">
+                  <div className="font-bold text-[#F0F3F6]">
+                    Mistake {selectedMistakeIdx + 1}/{mistakeBundles.length} ·{' '}
+                    <span className="text-[#F87171]">
+                      {activeMistakeBundle.move.moveNumber}
+                      {activeMistakeBundle.move.color === 'w' ? '.' : '...'}{' '}
+                      {activeMistakeBundle.move.san}
+                    </span>{' '}
+                    vs{' '}
+                    <span className="text-[#4ADE80]">
+                      {activeMistakeBundle.move.bestMoveSan}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMistakeShowBefore(true)}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        mistakeShowBefore
+                          ? 'bg-[#065F46] text-[#DCFCE7]'
+                          : 'bg-[#21262D] text-[#9BA6B2]'
+                      }`}
+                    >
+                      Before (Show Fix)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMistakeShowBefore(false)}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        !mistakeShowBefore
+                          ? 'bg-[#7F1D1D] text-[#FEE2E2]'
+                          : 'bg-[#21262D] text-[#9BA6B2]'
+                      }`}
+                    >
+                      After Mistake
+                    </button>
+                  </div>
+                </div>
+
+                <InteractiveChessboard
+                  fen={
+                    mistakeShowBefore
+                      ? activeMistakeBundle.fenBefore
+                      : activeMistakeBundle.move.fenAfter
+                  }
+                  settings={{...settings, liveEvalBar: true}}
+                  lastMove={{
+                    from: activeMistakeBundle.move.from,
+                    to: activeMistakeBundle.move.to,
+                  }}
+                  extraArrows={wrongLinesArrows}
+                  moveBadges={{
+                    [activeMistakeBundle.move.to]: activeMistakeBundle.move.classification,
+                  }}
+                  evalCp={activeMistakeBundle.move.evalAfterCp}
+                  interactive={false}
+                />
+
+                <div className="w-full max-w-[540px] flex flex-wrap items-center justify-between gap-2 text-[11px] px-2 text-[#CBD5E1]">
+                  <span>
+                    <strong className="text-[#F87171]">Red arrow</strong> = wrong move played ·{' '}
+                    <strong className="text-[#4ADE80]">Green/Yellow arrows</strong> = better line
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={selectedMistakeIdx === 0}
+                      onClick={() => setSelectedMistakeIdx((i) => Math.max(0, i - 1))}
+                      className="px-2.5 py-1 rounded-lg bg-[#21262D] disabled:opacity-40 font-semibold cursor-pointer"
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedMistakeIdx + 1 >= mistakeBundles.length}
+                      onClick={() =>
+                        setSelectedMistakeIdx((i) => Math.min(mistakeBundles.length - 1, i + 1))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#21262D] disabled:opacity-40 font-semibold cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="w-full max-w-[540px] rounded-2xl border border-[#2A323D] bg-[#161B22] p-8 text-center space-y-2">
+                <Sparkles className="w-8 h-8 text-[#4ADE80] mx-auto" />
+                <h3 className="font-display text-lg font-bold text-[#F0F3F6]">
+                  Zero Major Mistakes Found!
+                </h3>
+                <p className="text-xs text-[#9BA6B2]">
+                  Load another game PGN below to inspect mistakes move-by-move with AI explanations and drawn arrows.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Right: AI Coach Controls & Move-by-Move Mistake Breakdown */}
+          <div className="lg:col-span-5 bg-[#161B22] border border-[#2A323D] rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#242B35]">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#F0F3F6]">
+                  AI Wrong-Move Review
+                </h2>
+                <p className="text-xs text-[#9BA6B2]">
+                  Guided by <strong className="text-[#FACC15]">{mascot.mentorName}</strong> · draws red & green lines over every slip
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              <button
+                type="button"
+                disabled={aiReviewBusy || mistakeBundles.length === 0}
+                onClick={() => void handleRunAiWrongMoves()}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] disabled:opacity-45 text-[#141005] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {aiReviewBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {mascot.mentorName} is analyzing every mistake…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    Ask AI: What Did I Do Wrong?
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVideoModalOpen(true)}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Film className="w-4 h-4" />
+                Watch 3D {mascot.mentorName} & Tommy Video
+              </button>
+            </div>
+
+            {aiReviewError && (
+              <div className="p-3 rounded-xl bg-[#2A181A] border border-[#EF4444]/50 text-xs text-[#FCA5A5]">
+                {aiReviewError}
+              </div>
+            )}
+
+            {aiSummary && (
+              <div className="p-3.5 rounded-xl bg-[#112031] border border-[#2C4461] text-xs text-[#E0F2FE] leading-relaxed">
+                <strong className="text-[#FACC15] mr-1">{mascot.mentorName}:</strong>
+                {aiSummary}
+              </div>
+            )}
+
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+              {mistakeBundles.map((b, idx) => {
+                const ep = aiEpisodes[b.move.ply];
+                const selected = idx === selectedMistakeIdx;
+                return (
+                  <button
+                    key={b.move.ply}
+                    type="button"
+                    onClick={() => setSelectedMistakeIdx(idx)}
+                    className={`w-full text-left p-3.5 rounded-xl border space-y-1.5 cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-[#1D2736] border-[#D4A135]'
+                        : 'bg-[#0D1117] border-[#242B35] hover:border-[#3B4B62]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono font-bold text-[#F87171]">
+                        {b.move.moveNumber}
+                        {b.move.color === 'w' ? '.' : '...'} {b.move.san} ({b.move.classification})
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#4ADE80]">
+                        Try {b.move.bestMoveSan}
+                      </span>
+                    </div>
+                    {ep ? (
+                      <>
+                        <div className="text-xs font-bold text-[#FACC15]">{ep.headline}</div>
+                        <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
+                          {ep.whatWentWrong}
+                        </p>
+                        <p className="text-[11px] text-[#86EFAC] leading-relaxed">
+                          <strong>Better:</strong> {ep.whyBetterWorks}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-[11px] text-[#9BA6B2]">
+                        Lost {Math.round(b.move.cpLoss)} cp. Click &ldquo;Ask AI: What Did I Do Wrong?&rdquo; for a friendly move-by-move story explanation.
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Analysis Board + Forced Live Eval Bar */}
@@ -927,6 +1302,18 @@ export function AnalysisModule({settings, initialPgn, onExploreReview}: Analysis
           </div>
         </div>
       )}
+
+      <WrongMovesVideoModal
+        open={videoModalOpen}
+        settings={settings}
+        mistakes={mistakeBundles}
+        aiSummary={aiSummary}
+        aiEpisodes={aiEpisodes}
+        entitlement={entitlement}
+        userEmail={userEmail}
+        onQuotaUpdate={applyServerQuota}
+        onClose={() => setVideoModalOpen(false)}
+      />
     </div>
   );
 }

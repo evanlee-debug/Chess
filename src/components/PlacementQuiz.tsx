@@ -32,6 +32,7 @@ import {
   buildPersonalizedLessonPlan,
   buildQuizMasteryPatch,
   computeAdaptiveEloStep,
+  computeCalibratedBoardElo,
   eloToExperienceTier,
   getPlacementRankLabel,
   type QuizGoalId,
@@ -45,7 +46,7 @@ import {playChessSound} from '../utils/sound';
 import {InteractiveChessboard} from './InteractiveChessboard';
 
 const MAX_TAKEBACKS = 3;
-const INITIAL_ELO_ESTIMATE = 820;
+const INITIAL_ELO_ESTIMATE = 320;
 
 const EXPERIENCE_OPTIONS: Array<{
   id: SelfExperienceLevel;
@@ -72,9 +73,9 @@ function makeEmptyCounts(): Record<QuizSkillDomain, number> {
 }
 
 function deriveInitialExperience(boardElo: number): SelfExperienceLevel {
-  if (boardElo < 550) return 'new';
-  if (boardElo < 950) return 'casual';
-  if (boardElo < 1350) return 'club';
+  if (boardElo < 400) return 'new';
+  if (boardElo < 850) return 'casual';
+  if (boardElo < 1250) return 'club';
   return 'experienced';
 }
 
@@ -136,6 +137,8 @@ export function PlacementQuiz({
   );
   const [outcomes, setOutcomes] = useState<QuizQuestionOutcome[]>([]);
   const [estimatedElo, setEstimatedElo] = useState<number>(INITIAL_ELO_ESTIMATE);
+  const [consecutiveWrong, setConsecutiveWrong] = useState<number>(0);
+  const [consecutiveRight, setConsecutiveRight] = useState<number>(0);
 
   // Per-question board state
   const [stepIdx, setStepIdx] = useState(0);
@@ -189,10 +192,18 @@ export function PlacementQuiz({
     [settings],
   );
 
-  // Confidence margin tightens as more questions are answered
+  // Confidence margin tightens down to ±45 Elo across the full 40-puzzle diagnostic
   const confidenceMargin = useMemo(() => {
     const n = outcomes.length;
-    return Math.max(70, Math.round(280 - n * 13));
+    return Math.max(45, Math.round(260 - n * 5.4));
+  }, [outcomes.length]);
+
+  const accuracyLabel = useMemo(() => {
+    const n = outcomes.length;
+    if (n >= 32) return 'Pinpoint';
+    if (n >= 20) return 'High';
+    if (n >= 10) return 'Good';
+    return 'Calibrating';
   }, [outcomes.length]);
 
   const currentQNumber = Math.min(QUIZ_LENGTH, outcomes.length + 1);
@@ -200,7 +211,7 @@ export function PlacementQuiz({
 
   const recordOutcomeAndAdvance = (score: number, usedHint: boolean, wrongAttempts: number) => {
     const nextIdx = outcomes.length;
-    const nextElo = computeAdaptiveEloStep(
+    const stepElo = computeAdaptiveEloStep(
       estimatedElo,
       currentQuestion.difficultyElo,
       score,
@@ -212,14 +223,17 @@ export function PlacementQuiz({
       title: currentQuestion.title,
       domain: currentQuestion.domain,
       difficultyElo: currentQuestion.difficultyElo,
+      isBasicMovement: Boolean(currentQuestion.isBasicMovement),
       score,
       usedHint,
       wrongAttempts,
       ratingBefore: estimatedElo,
-      ratingAfter: nextElo,
+      ratingAfter: stepElo,
     };
 
     const nextOutcomes = [...outcomes, newOutcome];
+    const nextElo = computeCalibratedBoardElo(nextOutcomes);
+    newOutcome.ratingAfter = nextElo;
     const nextAnswered = new Set(answeredIds);
     nextAnswered.add(currentQuestion.id);
     const nextCounts = {
@@ -251,7 +265,17 @@ export function PlacementQuiz({
       return;
     }
 
-    const nextQ = pickNextAdaptiveQuestion(nextElo, nextAnswered, nextCounts);
+    const nextConsecWrong = score < 0.99 ? consecutiveWrong + 1 : 0;
+    const nextConsecRight = score >= 0.99 ? consecutiveRight + 1 : 0;
+    setConsecutiveWrong(nextConsecWrong);
+    setConsecutiveRight(nextConsecRight);
+
+    const nextQ = pickNextAdaptiveQuestion(nextElo, nextAnswered, nextCounts, {
+      lastScore: score,
+      consecutiveWrong: nextConsecWrong,
+      consecutiveRight: nextConsecRight,
+      outcomes: nextOutcomes,
+    });
     if (!nextQ) {
       setSelfExperience(deriveInitialExperience(nextElo));
       setPhase('selfcheck');
@@ -284,6 +308,8 @@ export function PlacementQuiz({
     setDomainCounts(emptyCounts);
     setOutcomes([]);
     setEstimatedElo(INITIAL_ELO_ESTIMATE);
+    setConsecutiveWrong(0);
+    setConsecutiveRight(0);
     setStepIdx(0);
     setBoardFen(first.fen);
     setLastMove(null);
@@ -406,8 +432,8 @@ export function PlacementQuiz({
   };
 
   const getScoreForCorrect = () => {
-    if (usedHintThisQ) return 0.2;
-    if (wrongAttemptsThisQ > 0) return 0.45;
+    if (usedHintThisQ) return 0.1;
+    if (wrongAttemptsThisQ > 0) return 0.2;
     return 1.0;
   };
 
@@ -449,7 +475,7 @@ export function PlacementQuiz({
     return {
       calibratedElo,
       boardElo: estimatedElo,
-      confidenceMargin: Math.max(70, Math.round(280 - outcomes.length * 13)),
+      confidenceMargin: Math.max(45, Math.round(260 - outcomes.length * 5.4)),
       derivedTier: eloToExperienceTier(calibratedElo),
       questionsAnswered: outcomes.length,
       firstTrySolved,
@@ -511,7 +537,7 @@ export function PlacementQuiz({
             className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[#FACC15] hover:bg-[#2A2210] flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
             <RotateCcw className="w-4 h-4" />
-            Retake 16-Puzzle Test
+            Retake {QUIZ_LENGTH}-Puzzle Test
           </button>
         </div>
 
@@ -910,28 +936,33 @@ export function PlacementQuiz({
         </div>
       </div>
 
-      {/* Progress Track + 16 Segments */}
+      {/* Progress Track + 40 Compact Segments */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
           <span className="text-[#F0F3F6] font-bold">
             Puzzle {currentQNumber} of {QUIZ_LENGTH}
           </span>
-          <span className="text-[#8B949E] tabular-nums">{progressPct}% complete</span>
+          <div className="flex items-center gap-2">
+            <span className="px-1.5 py-0.5 rounded-md bg-[#18202C] border border-[#2A3648] text-[10px] font-semibold text-[#38BDF8]">
+              Accuracy: {accuracyLabel}
+            </span>
+            <span className="text-[#8B949E] tabular-nums">{progressPct}% complete</span>
+          </div>
         </div>
-        <div className="grid grid-cols-16 gap-1">
+        <div className="flex items-center gap-[2px] w-full">
           {Array.from({length: QUIZ_LENGTH}, (_, idx) => {
             const out = outcomes[idx];
             const isCurrent = idx === outcomes.length;
             const bg = out
               ? out.score >= 0.99
-                ? 'bg-[#22C55E]'
+                ? 'bg-[#22C55E] shadow-[0_0_5px_rgba(16,185,129,0.45)]'
                 : out.score > 0
                   ? 'bg-[#FACC15]'
-                  : 'bg-[#EF4444]'
+                  : 'bg-[#F43F5E]'
               : isCurrent
-                ? 'bg-[#38BDF8]'
-                : 'bg-[#2A323D]';
-            return <div key={idx} className={`h-2 rounded-full transition-colors ${bg}`} />;
+                ? 'bg-[#38BDF8] shadow-[0_0_6px_rgba(56,189,248,0.65)]'
+                : 'bg-[#263244]';
+            return <div key={idx} className={`flex-1 h-2 rounded-full transition-all duration-300 ${bg}`} />;
           })}
         </div>
       </div>
@@ -940,6 +971,111 @@ export function PlacementQuiz({
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start">
         {/* Board Column */}
         <div className="md:col-span-7 flex flex-col items-center">
+          {/* Always-visible Objective Card directly above the chessboard */}
+          <div
+            className="w-full max-w-[min(92vw,440px)] md:max-w-[460px] mb-2.5 p-3.5 rounded-2xl bg-[#0D1117] border border-[#2A3648] space-y-1 shadow-[0_8px_24px_rgba(0,0,0,0.22)]"
+            style={{borderLeftWidth: '3px', borderLeftColor: domainMeta.accentColor}}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide">
+              <span style={{color: domainMeta.accentColor}}>
+                {domainMeta.shortLabel} · {currentQuestion.badge}
+              </span>
+              <span className="font-mono text-[#FACC15] inline-flex items-center gap-1.5 normal-case tracking-normal">
+                <span
+                  className={`w-2.5 h-2.5 rounded-sm border border-[#4B5563] ${
+                    turnSide === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                  }`}
+                />
+                {turnSide === 'w' ? 'White' : 'Black'} to move
+              </span>
+            </div>
+            <div className="font-display text-sm sm:text-base font-extrabold text-[#F0F3F6] leading-snug">
+              {currentQuestion.title}
+            </div>
+            <p className="text-xs text-[#C9D1D9] leading-snug">{activePrompt}</p>
+          </div>
+
+          {attemptState !== 'playing' && (
+            <div
+              className={`w-full max-w-[min(92vw,440px)] md:max-w-[460px] mb-2.5 p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2 animate-modal-in ${
+                attemptState === 'correct'
+                  ? 'bg-[#13261B] border-[#22C55E]/70 text-[#DCFCE7]'
+                  : attemptState === 'wrong'
+                    ? 'bg-[#2A1D12] border-[#F59E0B]/70 text-[#FEF3C7]'
+                    : 'bg-[#1E1B24] border-[#A78BFA]/70 text-[#DDD6FE]'
+              }`}
+            >
+              <div className="flex items-start gap-2 min-w-0 flex-1 text-xs">
+                {attemptState === 'correct' ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0 mt-0.5" />
+                ) : attemptState === 'wrong' ? (
+                  <XCircle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+                ) : (
+                  <Eye className="w-4 h-4 text-[#C4B5FD] shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-extrabold">
+                    {attemptState === 'correct'
+                      ? getScoreForCorrect() >= 0.99
+                        ? 'Correct! Full Credit'
+                        : 'Solved!'
+                      : attemptState === 'wrong'
+                        ? 'Not the best move'
+                        : `Best Line: ${solutionText}`}
+                  </div>
+                  <div className="text-[11px] opacity-90 line-clamp-2">
+                    {attemptState === 'wrong'
+                      ? currentQuestion.wrongNudge
+                      : currentQuestion.successNote}
+                  </div>
+                </div>
+              </div>
+              {attemptState === 'correct' ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    recordOutcomeAndAdvance(
+                      getScoreForCorrect(),
+                      usedHintThisQ,
+                      wrongAttemptsThisQ,
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 touch-manipulation"
+                >
+                  {outcomes.length + 1 >= QUIZ_LENGTH ? 'Finish Quiz' : 'Next'}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              ) : attemptState === 'revealed' ? (
+                <button
+                  type="button"
+                  onClick={() => recordOutcomeAndAdvance(0, usedHintThisQ, wrongAttemptsThisQ)}
+                  className="px-3.5 py-2 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#141005] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 touch-manipulation"
+                >
+                  {outcomes.length + 1 >= QUIZ_LENGTH ? 'Finish Quiz' : 'Next'}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              ) : takebacksLeft > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleUseTakeback}
+                  className="px-3 py-2 rounded-xl bg-[#D4A135] hover:bg-[#EAB308] text-[#1C1404] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 touch-manipulation"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => recordOutcomeAndAdvance(0, usedHintThisQ, wrongAttemptsThisQ)}
+                  className="px-3.5 py-2 rounded-xl bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 touch-manipulation"
+                >
+                  {outcomes.length + 1 >= QUIZ_LENGTH ? 'Finish Quiz' : 'Next'}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="w-full max-w-[min(92vw,440px)] md:max-w-[460px] mx-auto">
             <InteractiveChessboard
               fen={boardFen}

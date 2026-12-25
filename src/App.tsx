@@ -552,8 +552,16 @@ export default function App() {
     ): Record<string, number> => {
       if (!b) return a;
       const out = {...a};
+      const primaryHasQuiz = (a.quiz_done ?? 0) >= 50;
       for (const [k, v] of Object.entries(b)) {
-        out[k] = Math.max(out[k] ?? 0, Number(v) || 0);
+        // Quiz calibration keys represent the latest assessment result, never Math.max
+        if (k.startsWith('quiz_')) {
+          if (!primaryHasQuiz || out[k] === undefined) {
+            out[k] = Number(v) || 0;
+          }
+        } else {
+          out[k] = Math.max(out[k] ?? 0, Number(v) || 0);
+        }
       }
       return out;
     };
@@ -1768,6 +1776,18 @@ export default function App() {
                 userUid={accountProfile?.uid}
                 onSaveQuizResult={(summary) => {
                   setMasteryMap((prev) => ({...prev, ...summary.masteryPatch}));
+                  // If the player hasn't played online games yet, also update their starting ratings
+                  // so a recalibrated lower Elo (e.g. 250 instead of 1600) takes effect immediately.
+                  setRatings((prev) => {
+                    const totalGames = (prev.wins ?? 0) + (prev.draws ?? 0) + (prev.losses ?? 0);
+                    if (totalGames > 0) return prev;
+                    return {
+                      ...prev,
+                      rapid: summary.calibratedElo,
+                      blitz: summary.calibratedElo,
+                      bullet: summary.calibratedElo,
+                    };
+                  });
                 }}
                 onCompleteLesson={(id) => {
                   const nextCompleted = completedLessons.includes(id)

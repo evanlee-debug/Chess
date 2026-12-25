@@ -8,11 +8,13 @@ import {
   Crosshair,
   Flame,
   Lightbulb,
+  Lock,
   Play,
   RotateCcw,
   Shuffle,
   Timer,
   Trophy,
+  Unlock,
   XCircle,
 } from 'lucide-react';
 import {PUZZLE_BANK} from '../../catalog/puzzles';
@@ -122,6 +124,7 @@ export function PuzzlesModule({
 }: PuzzlesModuleProps) {
   const [mode, setMode] = useState<'rated' | 'journey' | 'daily' | 'rush' | 'streak' | 'vision'>('journey');
   const [themeFilter, setThemeFilter] = useState<'All' | PuzzleTheme>('All');
+  const [strictPuzzleGating, setStrictPuzzleGating] = useState(true);
   const dailySix = useMemo(() => getDailySixPuzzles(), []);
   const [dailySlot, setDailySlot] = useState(0);
   const [dailyDoneIds, setDailyDoneIds] = useState<string[]>(() => {
@@ -565,15 +568,95 @@ export function PuzzlesModule({
           </>
         ) : (
           <>
-            <div className="w-full max-w-[540px] flex items-center justify-between px-4 py-2.5 rounded-lg bg-[#161B22] border border-[#2A323D]">
-              <div className="text-sm font-semibold text-[#F0F3F6] truncate">
-                {mode === 'daily' ? `Daily Challenge · ${activePuzzle.title}` : activePuzzle.title}{' '}
-                <span className="font-mono text-xs text-[#8B949E]">· {activePuzzle.theme}</span>
+            <div className="w-full max-w-[540px] mb-2 p-3 rounded-xl bg-[#161B22] border border-[#2A323D] space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-bold text-[#F0F3F6] truncate">
+                  {mode === 'daily' ? `Daily Challenge · ${activePuzzle.title}` : activePuzzle.title}{' '}
+                  <span className="font-mono text-xs font-normal text-[#8B949E]">
+                    · {activePuzzle.theme}
+                  </span>
+                </div>
+                <span className="font-mono text-xs text-[#FACC15] tabular-nums shrink-0">
+                  Elo {activePuzzle.rating}
+                </span>
               </div>
-              <span className="font-mono text-xs text-[#FACC15] tabular-nums shrink-0">
-                Puzzle Elo {activePuzzle.rating}
-              </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#C9D1D9]">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#F0F3F6] shrink-0">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-sm border border-[#4B5563] ${
+                      playerSide === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                    }`}
+                  />
+                  {playerSide === 'w' ? 'White' : 'Black'} to move
+                </span>
+                <span className="text-[#4B5563]">·</span>
+                <span className="text-[#9BA6B2] leading-snug">
+                  {status === 'solving'
+                    ? statusMsg || `Find the winning ${activePuzzle.theme.toLowerCase()} move`
+                    : `${activePuzzle.theme} (${Math.max(1, Math.ceil(activePuzzle.solution.length / 2))} ${Math.ceil(activePuzzle.solution.length / 2) === 1 ? 'move' : 'moves'})`}
+                </span>
+              </div>
             </div>
+
+            {status !== 'solving' && (
+              <div
+                className={`w-full max-w-[540px] mb-2 p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 animate-modal-in ${
+                  status === 'solved'
+                    ? 'bg-[#12261C] border-[#22C55E]/60 text-[#BBF7D0]'
+                    : 'bg-[#2A181A] border-[#EF4444]/60 text-[#FECACA]'
+                }`}
+              >
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  {status === 'solved' ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-extrabold">
+                      {status === 'solved' ? 'Puzzle Solved!' : 'Incorrect Move'}
+                    </div>
+                    <p className="text-[11px] opacity-90 leading-snug">{statusMsg}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {status === 'failed' && (
+                    <button
+                      type="button"
+                      onClick={() => loadPuzzle(activePuzzle)}
+                      className="px-3 py-1.5 rounded-lg bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-[#F0F3F6] text-xs font-bold cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mode === 'daily') {
+                        setDailySlot((s) => (s + 1) % dailySix.length);
+                      } else if (mode === 'streak') {
+                        if (streakEnded) {
+                          setStreakCount(0);
+                          setStreakEnded(false);
+                        }
+                        loadPuzzle(activePuzzle);
+                      } else {
+                        setPuzzleIdx((i) => (i + 1) % filteredPuzzles.length);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold cursor-pointer"
+                  >
+                    {mode === 'daily'
+                      ? `Next Daily (${dailySlot + 1}/6)`
+                      : mode === 'streak'
+                        ? streakEnded
+                          ? 'Retry Streak'
+                          : 'Next'
+                        : 'Next Puzzle'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <InteractiveChessboard
               fen={fen}
@@ -1031,6 +1114,32 @@ export function PuzzlesModule({
 
       {/* Full-Width Interactive Branching Puzzle Skill Tree */}
       {(mode === 'journey' || mode === 'rated') && (() => {
+        const themeSolvedCount = (theme: PuzzleTheme) =>
+          PUZZLE_BANK.filter((p) => p.theme === theme && solvedPuzzleIds.includes(p.id)).length;
+
+        const themeParents: Partial<Record<PuzzleTheme, PuzzleTheme[]>> = {
+          Fork: ['Mate in 1'],
+          'Discovered Attack': ['Fork'],
+          Pin: ['Mate in 1'],
+          Skewer: ['Pin'],
+          'Mate in 2': ['Fork', 'Pin'],
+          'Mating patterns': ['Mate in 2'],
+          'Mate in 3': ['Mating patterns'],
+          Deflection: ['Discovered Attack', 'Skewer'],
+          Attraction: ['Deflection'],
+          Sacrifice: ['Attraction'],
+          'Quiet moves': ['Sacrifice'],
+          'Opening tactics': ['Fork'],
+          'Middlegame tactics': ['Opening tactics'],
+          'Attack the king': ['Middlegame tactics'],
+          'Pawn endgames': ['Skewer'],
+          'Rook endgames': ['Pawn endgames'],
+          'Queen endgames': ['Rook endgames'],
+          'Bishop endgames': ['Rook endgames'],
+          'Knight endgames': ['Pawn endgames'],
+          'Pawn promotion': ['Pawn endgames'],
+        };
+
         const makeThemeNode = (
           theme: PuzzleTheme,
           title: string,
@@ -1041,41 +1150,64 @@ export function PuzzlesModule({
           const doneInTheme = list.filter((p) => solvedPuzzleIds.includes(p.id)).length;
           const complete = list.length > 0 && doneInTheme === list.length;
           const isActiveTheme = themeFilter === theme;
+          const parents = themeParents[theme] ?? [];
+          const missingParents = strictPuzzleGating
+            ? parents.filter((pt) => {
+                const parentList = PUZZLE_BANK.filter((p) => p.theme === pt);
+                return parentList.length > 0 && themeSolvedCount(pt) === 0;
+              })
+            : [];
+          const locked = !complete && doneInTheme === 0 && missingParents.length > 0;
 
           return {
             id: `pz-branch-${theme}`,
             title,
-            subtitle,
-            meta: `${list.length} ${list.length === 1 ? 'puzzle' : 'puzzles'}`,
+            subtitle: locked
+              ? `Solve 1 ${missingParents[0]} puzzle to unlock`
+              : subtitle,
+            meta: locked
+              ? `Requires ${missingParents.join(', ')}`
+              : `${list.length} ${list.length === 1 ? 'puzzle' : 'puzzles'}`,
             status: complete
               ? 'completed'
-              : isActiveTheme
-                ? 'active'
-                : doneInTheme > 0
-                  ? 'recommended'
-                  : 'unlocked',
-            badge: complete ? 'DONE' : isActiveTheme ? 'ACTIVE' : undefined,
+              : locked
+                ? 'locked'
+                : isActiveTheme
+                  ? 'active'
+                  : doneInTheme > 0
+                    ? 'recommended'
+                    : 'unlocked',
+            badge: complete
+              ? 'DONE'
+              : locked
+                ? 'LOCKED'
+                : isActiveTheme
+                  ? 'ACTIVE'
+                  : undefined,
             isMilestone,
             progressDone: doneInTheme,
             progressTotal: list.length,
             onClick: () => {
+              if (locked) return;
               setThemeFilter(theme);
               const firstUnsolved = list.findIndex((p) => !solvedPuzzleIds.includes(p.id));
               setPuzzleIdx(firstUnsolved >= 0 ? firstUnsolved : 0);
               window.scrollTo({top: 0, behavior: 'smooth'});
             },
-            subItems: list.map((p) => ({
-              id: p.id,
-              label: `${p.title} (${p.rating} Elo)`,
-              done: solvedPuzzleIds.includes(p.id),
-              active: activePuzzle.id === p.id,
-              onClick: () => {
-                setThemeFilter(theme);
-                const idx = list.findIndex((x) => x.id === p.id);
-                setPuzzleIdx(idx >= 0 ? idx : 0);
-                window.scrollTo({top: 0, behavior: 'smooth'});
-              },
-            })),
+            subItems: locked
+              ? undefined
+              : list.map((p) => ({
+                  id: p.id,
+                  label: `${p.title} (${p.rating} Elo)`,
+                  done: solvedPuzzleIds.includes(p.id),
+                  active: activePuzzle.id === p.id,
+                  onClick: () => {
+                    setThemeFilter(theme);
+                    const idx = list.findIndex((x) => x.id === p.id);
+                    setPuzzleIdx(idx >= 0 ? idx : 0);
+                    window.scrollTo({top: 0, behavior: 'smooth'});
+                  },
+                })),
           };
         };
 
@@ -1187,10 +1319,29 @@ export function PuzzlesModule({
         ];
 
         return (
-          <div className="lg:col-span-12">
+          <div className="lg:col-span-12 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <span className="text-[11px] font-mono text-[#9BA6B2]">
+                {strictPuzzleGating
+                  ? 'Solve at least 1 puzzle in each branch to unlock deeper tactical branches below.'
+                  : 'Free Browse enabled — all puzzle branches are open.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setStrictPuzzleGating((v) => !v)}
+                className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  strictPuzzleGating
+                    ? 'bg-[#2A2210] border-[#D4A135]/70 text-[#FDE047]'
+                    : 'bg-[#161B22] border-[#30363D] text-[#9BA6B2] hover:text-white'
+                }`}
+              >
+                {strictPuzzleGating ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                {strictPuzzleGating ? 'Locked Progression' : 'Free Browse'}
+              </button>
+            </div>
             <SkillTreePath
               rootTitle="Tactical Puzzle Skill Tree"
-              rootSubtitle={`${solvedPuzzleIds.length}/${PUZZLE_BANK.length} puzzles solved · Click any branch or numbered dot to jump right in`}
+              rootSubtitle={`${solvedPuzzleIds.length}/${PUZZLE_BANK.length} puzzles solved · Unlock each branch from basics to mastery`}
               doneCount={solvedPuzzleIds.length}
               totalCount={PUZZLE_BANK.length}
               tiers={puzzleTiers}

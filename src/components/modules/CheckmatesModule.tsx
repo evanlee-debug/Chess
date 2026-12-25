@@ -586,30 +586,62 @@ export function CheckmatesModule({settings, onOpenAnalysis}: CheckmatesModulePro
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 flex flex-col items-center gap-3">
-              <div className="w-full max-w-[540px] flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-lg bg-[#161B22] border border-[#2A323D] text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`w-3 h-3 rounded-sm border border-[#4B5563] shrink-0 ${
-                      challenge.colorToMate === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
-                    }`}
-                  />
-                  <span className="font-semibold text-[#F0F3F6] truncate">{challenge.name}</span>
+              <div className="w-full max-w-[540px] px-4 py-2.5 rounded-xl bg-[#161B22] border border-[#2A323D] text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-3 h-3 rounded-sm border border-[#4B5563] shrink-0 ${
+                        challenge.colorToMate === 'w' ? 'bg-[#F3EFE3]' : 'bg-[#1F242B]'
+                      }`}
+                    />
+                    <span className="font-bold text-[#F0F3F6] truncate">{challenge.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-[#FACC15]">
+                      {challenge.perspectiveLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setManualFlip((v) => !v)}
+                      className="p-1 rounded bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] cursor-pointer"
+                      title="Flip board perspective"
+                      aria-label="Flip board perspective"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[11px] text-[#FACC15]">
-                    {challenge.perspectiveLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setManualFlip((v) => !v)}
-                    className="p-1 rounded bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] cursor-pointer"
-                    title="Flip board perspective"
-                    aria-label="Flip board perspective"
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5" />
-                  </button>
+                <div className="text-[11px] text-[#C9D1D9] leading-snug">
+                  <span className="font-bold text-[#FACC15]">
+                    {challenge.colorToMate === 'w' ? 'White' : 'Black'} to move:
+                  </span>{' '}
+                  {solved || revealed ? 'Force checkmate against the lone king' : feedback}
                 </div>
               </div>
+
+              {(solved || revealed) && (
+                <div
+                  className={`w-full max-w-[540px] p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 animate-modal-in ${
+                    solved
+                      ? 'bg-[#12261C] border-[#22C55E]/60 text-[#BBF7D0]'
+                      : 'bg-[#1D283A] border-[#3B82F6]/60 text-[#DBEAFE]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-extrabold">
+                      {solved ? 'Checkmate Delivered!' : 'Solution Shown'}
+                    </div>
+                    <div className="text-[11px] opacity-90 line-clamp-2">{feedback}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleNextRandom(false)}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-extrabold cursor-pointer shrink-0"
+                  >
+                    Next Mate
+                  </button>
+                </div>
+              )}
 
               <InteractiveChessboard
                 fen={fen}

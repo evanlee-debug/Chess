@@ -239,6 +239,48 @@ export async function fetchChessComPlayer(username: string): Promise<ChessComBri
   );
 }
 
+export interface LichessBridgeData {
+  profile: {
+    username: string;
+    title: string | null;
+    url: string;
+    online: boolean;
+    playing: string | null;
+    totalGames: number;
+  };
+  ratings: {
+    rapid: number | null;
+    blitz: number | null;
+    bullet: number | null;
+    atomic: number | null;
+    crazyhouse: number | null;
+    antichess: number | null;
+    kingOfTheHill: number | null;
+    threeCheck: number | null;
+    horde: number | null;
+    racingKings: number | null;
+    chess960: number | null;
+  };
+  recentGames: Array<{
+    id: string;
+    url: string;
+    variant: string;
+    speed: string;
+    white: string;
+    black: string;
+    whiteRating: number;
+    blackRating: number;
+    pgn: string;
+    endTime: number;
+  }>;
+}
+
+export async function fetchLichessPlayer(username: string): Promise<LichessBridgeData> {
+  return apiJson<LichessBridgeData>(
+    `/api/lichess/player/${encodeURIComponent(username.trim())}`,
+  );
+}
+
 export async function saveArchivedGameToAccount(
   token: string,
   game: ArchivedGame,

@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Bell,
   BellOff,
@@ -54,6 +55,10 @@ import {getReligionBrand} from '../../utils/religionBrand';
 import {MiniPuzzleBoard} from '../MiniPuzzleBoard';
 import {EquippedBadgeTag} from '../EquippedBadgeTag';
 import {ChessComNavIcon} from '../ChessComIcons';
+import heroArenaImg from '../../assets/images/hero_royal_chess_arena_1797898535463.jpg';
+import onlineArenaImg from '../../assets/images/card_online_arena_1797898536280.jpg';
+import variantsAtomicImg from '../../assets/images/card_variants_atomic_1797898536279.jpg';
+import skillTreeImg from '../../assets/images/card_skill_tree_1797898537027.jpg';
 
 type HomeWidgetId =
   | 'post-notifs'
@@ -71,18 +76,40 @@ interface HomeWidgetPref {
   visible: boolean;
 }
 
-const HOME_WIDGETS_KEY = 'chesseon_home_widgets_v1';
+const HOME_WIDGETS_KEY = 'chesseon_home_widgets_v2';
 
 const DEFAULT_HOME_WIDGETS: HomeWidgetPref[] = [
-  {id: 'post-notifs', label: 'Post Notifications', visible: true},
   {id: 'daily-puzzle', label: 'Daily Puzzle Board', visible: true},
-  {id: 'ratings', label: 'Ratings & Streak', visible: true},
+  {id: 'ratings', label: 'Ratings & Rank Track', visible: true},
   {id: 'study-plan', label: 'Personalized Study Plan', visible: true},
-  {id: 'activity', label: 'Recent Activity Feed', visible: true},
   {id: 'passports', label: 'Country Passports', visible: true},
+  {id: 'activity', label: 'Recent Activity Feed', visible: true},
   {id: 'reading', label: 'Daily Reading', visible: true},
   {id: 'pin-home', label: 'Pin to Home Screen', visible: true},
+  {id: 'post-notifs', label: 'Post Notifications', visible: true},
 ];
+
+const RANK_TIERS: Array<{name: string; min: number; max: number; color: string}> = [
+  {name: 'Beginner', min: 0, max: 350, color: '#94A3B8'},
+  {name: 'Novice', min: 350, max: 600, color: '#38BDF8'},
+  {name: 'Club Player', min: 600, max: 900, color: '#34D399'},
+  {name: 'Tactician', min: 900, max: 1200, color: '#FACC15'},
+  {name: 'Strategist', min: 1200, max: 1500, color: '#FB923C'},
+  {name: 'Expert', min: 1500, max: 1850, color: '#C084FC'},
+  {name: 'Master', min: 1850, max: 2400, color: '#F43F5E'},
+];
+
+function getRankProgress(elo: number) {
+  const tier =
+    RANK_TIERS.find((t) => elo >= t.min && elo < t.max) ??
+    RANK_TIERS[RANK_TIERS.length - 1];
+  const span = Math.max(1, tier.max - tier.min);
+  const pct = Math.max(4, Math.min(100, Math.round(((elo - tier.min) / span) * 100)));
+  const toNext = Math.max(0, tier.max - elo);
+  const idx = RANK_TIERS.indexOf(tier);
+  const nextName = RANK_TIERS[idx + 1]?.name ?? 'Grandmaster';
+  return {tier, pct, toNext, nextName};
+}
 
 function loadHomeWidgetPrefs(): HomeWidgetPref[] {
   try {
@@ -205,6 +232,8 @@ export function HomeWidgetsModule({
 
   const totalGames = ratings.wins + ratings.draws + ratings.losses;
   const winRate = totalGames > 0 ? Math.round((ratings.wins / totalGames) * 100) : 0;
+  const peakElo = Math.max(ratings.rapid, ratings.blitz, ratings.bullet);
+  const rankInfo = useMemo(() => getRankProgress(peakElo), [peakElo]);
 
   const handleEnablePostNotifs = async () => {
     const perm = await onRequestPush();
@@ -417,10 +446,10 @@ export function HomeWidgetsModule({
       return (
         <section
           key={id}
-          className="rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 sm:p-5 flex flex-col justify-between gap-4"
+          className="eon-card-interactive rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 sm:p-5 flex flex-col justify-between gap-4"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-extrabold text-[#F0F3F6] flex items-center gap-2">
+            <span className="text-sm font-bold text-[#F0F3F6] flex items-center gap-2">
               <Puzzle className="w-4 h-4 text-[#FB923C]" />
               Daily Puzzle
             </span>
@@ -439,7 +468,7 @@ export function HomeWidgetsModule({
               fen={dailyPuzzle.fen}
               boardTheme={settings.boardTheme}
               pieceStyle={settings.pieceStyle}
-              sizeClass="w-28 h-28 sm:w-32 sm:h-32"
+              sizeClass="w-32 h-32 sm:w-36 sm:h-36"
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="text-[11px] font-mono font-bold text-[#FB923C] tabular-nums">
@@ -448,8 +477,8 @@ export function HomeWidgetsModule({
               <div className="text-sm font-bold text-[#F0F3F6] leading-snug">
                 {dailyPuzzle.title}
               </div>
-              <p className="text-[11px] text-[#8B949E] line-clamp-2">
-                Find the winning move right now to boost your puzzle rating.
+              <p className="text-[11px] text-[#9BA6B2] line-clamp-2">
+                Find the winning move to sharpen your tactics and extend your streak.
               </p>
             </div>
           </div>
@@ -469,17 +498,40 @@ export function HomeWidgetsModule({
       return (
         <section
           key={id}
-          className="rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 sm:p-5 flex flex-col justify-between gap-4"
+          className="eon-card-interactive rounded-2xl border border-[#2A323D] bg-[#161B22] p-4 sm:p-5 flex flex-col justify-between gap-4"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-extrabold text-[#F0F3F6] flex items-center gap-2">
+            <span className="text-sm font-bold text-[#F0F3F6] flex items-center gap-2">
               <Crown className="w-4 h-4 text-[#FACC15]" />
-              Ratings & Streak
+              Ratings & Rank Track
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-[#FACC15] tabular-nums">
               <Flame className="w-4 h-4" />
               {ratings.streakDays}d streak
             </span>
+          </div>
+
+          {/* Inline Rank Progression Meter */}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="font-bold text-[#F0F3F6]" style={{color: rankInfo.tier.color}}>
+                {rankInfo.tier.name}
+              </span>
+              <span className="font-mono text-[11px] text-[#9BA6B2] tabular-nums">
+                {rankInfo.toNext > 0
+                  ? `${rankInfo.toNext} Elo to ${rankInfo.nextName}`
+                  : 'Top tier reached'}
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-[#0D1117] border border-[#242B35] overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${rankInfo.pct}%`,
+                  background: `linear-gradient(90deg, ${rankInfo.tier.color}, #FACC15)`,
+                }}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 font-mono">
@@ -493,10 +545,10 @@ export function HomeWidgetsModule({
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="rounded-xl border border-[#242B35] bg-[#0D1117] px-2.5 py-2.5 text-center"
+                className="rounded-xl border border-[#242B35] bg-[#0D1117] px-2.5 py-2 text-center"
               >
                 <div className="text-[10px] font-sans text-[#8B949E]">{stat.label}</div>
-                <div className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${stat.color}`}>
+                <div className={`text-sm font-bold tabular-nums mt-0.5 ${stat.color}`}>
                   {stat.value}
                 </div>
               </div>
@@ -561,7 +613,7 @@ export function HomeWidgetsModule({
             onClick={() => onNavigate('lessons')}
             className="w-full min-h-[44px] rounded-xl bg-[#D4A135] hover:bg-[#E5B84B] text-[#11151C] text-xs font-extrabold cursor-pointer"
           >
-            {studyPlan.hasQuiz ? 'Continue Study Plan' : 'Take 16-Puzzle Skill Check'}
+            {studyPlan.hasQuiz ? 'Continue Study Plan' : 'Take 40-Puzzle Skill Check'}
           </button>
         </section>
       );
@@ -788,44 +840,174 @@ export function HomeWidgetsModule({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Top Greeting & Customize Strip */}
-      <div className="rounded-2xl border border-[#2A323D] bg-[#161B22] px-4 py-4 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[#F0F3F6] truncate">
-              Welcome back, {accountProfile.displayName}
-            </h1>
-            {equippedBadgeId && <EquippedBadgeTag badgeId={equippedBadgeId} compact />}
-          </div>
-          <p className="text-xs text-[#9BA6B2]">
-            Your customizable {brand.appName} home screen widgets & post notifications hub
-          </p>
-        </div>
+    <div className="space-y-5 sm:space-y-6">
+      {/* Cinematic Grandmaster Hero Command Center */}
+      <section className="relative rounded-2xl overflow-hidden border border-[#2E3C50] bg-[#0E141E] shadow-[0_20px_48px_rgba(0,0,0,0.45)] min-h-[240px] sm:min-h-[270px] flex flex-col justify-between">
+        <img
+          src={heroArenaImg}
+          alt="Handcrafted obsidian and gold marble chessboard in a sunlit grandmaster study hall"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-center scale-[1.01]"
+        />
+        <div className="absolute inset-0 eon-hero-scrim" aria-hidden="true" />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('midgame')}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-xs font-bold text-[#F0F3F6] flex items-center gap-1.5 cursor-pointer"
-          >
-            <Swords className="w-3.5 h-3.5 text-[#D4A135]" />
-            Quick Battle
-          </button>
-          <button
-            type="button"
-            onClick={() => setCustomizing((v) => !v)}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-              customizing
-                ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
-                : 'bg-[#0D1117] hover:bg-[#21262D] border-[#2A323D] text-[#EEF2F6]'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {customizing ? 'Done Editing' : 'Edit Widgets'}
-          </button>
+        <div className="relative z-10 p-5 sm:p-8 flex flex-col justify-between gap-6 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2 max-w-xl">
+              <div className="flex items-center gap-2 text-xs text-[#E5EBF5]/85 font-medium">
+                <span>{rankInfo.tier.name}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-[#FACC15]">{peakElo} Peak Elo</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums inline-flex items-center gap-1 text-[#FB923C]">
+                  <Flame className="w-3.5 h-3.5" />
+                  {ratings.streakDays}d
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1
+                  className="font-display text-2xl sm:text-4xl font-bold text-[#FFFFFF] tracking-tight leading-tight"
+                  style={{textWrap: 'balance'}}
+                >
+                  Welcome back, {accountProfile.displayName}
+                </h1>
+                {equippedBadgeId && <EquippedBadgeTag badgeId={equippedBadgeId} compact />}
+              </div>
+              <p className="text-sm text-[#CBD5E1] leading-relaxed max-w-lg">
+                Play live or auto-matched bots, explore 8 wild variants, climb the branching skill tree, or sharpen your tactics right now.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCustomizing((v) => !v)}
+              className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer backdrop-blur-md whitespace-nowrap shrink-0 ${
+                customizing
+                  ? 'bg-[#D4A135] border-[#D4A135] text-[#11151C]'
+                  : 'bg-[#0D131D]/70 hover:bg-[#1A2433]/90 border-white/20 text-[#F4F7FB]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {customizing ? 'Done Editing' : 'Edit Widgets'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('online')}
+                className="min-h-[46px] px-6 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-display text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Swords className="w-4 h-4" />
+                Play Live Now
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('puzzles')}
+                className="min-h-[46px] px-4 rounded-xl bg-[#0D131D]/75 hover:bg-[#1A2433]/90 border border-white/20 text-[#F4F7FB] text-xs font-bold inline-flex items-center gap-2 backdrop-blur-md cursor-pointer whitespace-nowrap"
+              >
+                <Puzzle className="w-4 h-4 text-[#FB923C]" />
+                Daily Puzzle
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('lessons')}
+                className="min-h-[46px] px-4 rounded-xl bg-[#0D131D]/75 hover:bg-[#1A2433]/90 border border-white/20 text-[#F4F7FB] text-xs font-bold inline-flex items-center gap-2 backdrop-blur-md cursor-pointer whitespace-nowrap"
+              >
+                <GraduationCap className="w-4 h-4 text-[#FACC15]" />
+                Skill Tree
+              </button>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-5 font-mono text-xs tabular-nums text-[#E2E8F0]">
+              <div>
+                <div className="text-[10px] font-sans text-[#94A3B8]">Blitz</div>
+                <div className="text-base font-bold text-[#4ADE80]">{ratings.blitz}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-sans text-[#94A3B8]">Rapid</div>
+                <div className="text-base font-bold text-white">{ratings.rapid}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-sans text-[#94A3B8]">Puzzle</div>
+                <div className="text-base font-bold text-[#FB923C]">{ratings.puzzle}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-sans text-[#94A3B8]">Win Rate</div>
+                <div className="text-base font-bold text-[#FACC15]">{winRate}%</div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* 3 Signature Visual Mode Showcase Cards */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Featured chess modes">
+        {[
+          {
+            id: 'online' as NavModule,
+            title: 'Live Arena & Partner Sites',
+            meta: 'Chess.com · Zapp Chess · 6s Auto-Match',
+            desc: 'Instant opponents inside ChessEon or one-tap launchers to live regular and midgame battles.',
+            img: onlineArenaImg,
+            alt: 'Two carved chess knights facing off under emerald and sapphire rim lighting',
+            cta: 'Enter Arena',
+            accent: '#34D399',
+          },
+          {
+            id: 'variants' as NavModule,
+            title: 'Atomic & Fun Variants',
+            meta: '8 Wild Modes · Lichess Live',
+            desc: 'Explosive Atomic, Crazyhouse drops, Antichess, Horde, Three-check, and King of the Hill.',
+            img: variantsAtomicImg,
+            alt: 'Carved chess pieces rising above a glowing golden shockwave square on a midnight board',
+            cta: 'Play Variants',
+            accent: '#38BDF8',
+          },
+          {
+            id: 'lessons' as NavModule,
+            title: 'Tree of Life Mastery',
+            meta: '54 Nodes · 40-Puzzle Skill Check',
+            desc: 'Branching gambit and technique tree from fundamentals to advanced variations.',
+            img: skillTreeImg,
+            alt: 'Luminous golden and emerald branching tree rising above obsidian chess pieces',
+            cta: 'Open Skill Tree',
+            accent: '#FACC15',
+          },
+        ].map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            onClick={() => onNavigate(card.id)}
+            className="eon-card-interactive group relative rounded-2xl overflow-hidden border border-[#2A323D] bg-[#101620] text-left aspect-[16/11] sm:aspect-[4/3] flex flex-col justify-end cursor-pointer"
+          >
+            <img
+              src={card.img}
+              alt={card.alt}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.05]"
+            />
+            <div className="absolute inset-0 eon-showcase-scrim" aria-hidden="true" />
+            <div className="relative z-10 p-4 sm:p-5 space-y-1.5 w-full">
+              <div className="text-[11px] font-medium text-[#CBD5E1]">{card.meta}</div>
+              <h2 className="font-display text-lg font-bold text-white leading-snug">
+                {card.title}
+              </h2>
+              <p className="text-xs text-[#CBD5E1]/90 leading-relaxed line-clamp-2">
+                {card.desc}
+              </p>
+              <div
+                className="pt-1.5 inline-flex items-center gap-1.5 text-xs font-bold"
+                style={{color: card.accent}}
+              >
+                <span>{card.cta}</span>
+                <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+              </div>
+            </div>
+          </button>
+        ))}
+      </section>
 
       {/* Reorder / Show-Hide Drawer */}
       {customizing && (

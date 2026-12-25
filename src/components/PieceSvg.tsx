@@ -80,8 +80,9 @@ function renderAngelicGoldSilverPiece(
     <svg
       viewBox="0 0 64 64"
       fill="none"
+      shapeRendering="geometricPrecision"
       xmlns="http://www.w3.org/2000/svg"
-      className={`${className} drop-shadow-[0_2px_2px_rgba(15,23,42,0.28)]`}
+      className={`${className} drop-shadow-[0_2px_3px_rgba(2,6,23,0.34)]`}
       aria-label={`${isWhite ? 'White' : 'Black'} Angelic ${type}`}
     >
       <defs>
@@ -215,8 +216,9 @@ function renderBiblicalChurchPiece(
     <svg
       viewBox="0 0 64 64"
       fill="none"
+      shapeRendering="geometricPrecision"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={`${className} drop-shadow-[0_2px_3px_rgba(2,6,23,0.3)]`}
       aria-label={`${isWhite ? 'White' : 'Black'} Biblical ${type}`}
     >
       {/* Choir Acolyte / Pilgrim Pillar Pawn */}
@@ -464,8 +466,9 @@ function renderPieceSvg(
     <svg
       viewBox="0 0 64 64"
       fill="none"
+      shapeRendering="geometricPrecision"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={`${className} drop-shadow-[0_1.5px_2px_rgba(2,6,23,0.26)]`}
       aria-label={`${color === 'w' ? 'White' : 'Black'} ${type}`}
     >
       {type === 'p' && (

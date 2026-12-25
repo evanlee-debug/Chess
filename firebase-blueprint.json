@@ -374,6 +374,190 @@
         "achievementCount",
         "updatedAt"
       ]
+    },
+    "SubGrantRecord": {
+      "title": "SubGrantRecord",
+      "description": "Free Creator Pass subscription gift granted by the moderator account. Unlocks 3D review video making and higher daily AI token allowance only.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "recipientLabel": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["creator_pass"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "grantedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "recipientEmail",
+        "recipientLabel",
+        "plan",
+        "active",
+        "grantedByUid",
+        "grantedByEmail",
+        "durationDays",
+        "expiresAtMs",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonetizationConfig": {
+      "title": "MonetizationConfig",
+      "description": "Public storefront settings configured by the moderator: Cash App $cashtag, monthly price label, and direct chess-only sponsor ad slot details (zero PII).",
+      "type": "object",
+      "properties": {
+        "cashappTag": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "priceMonthlyCents": {
+          "type": "integer"
+        },
+        "sponsorEnabled": {
+          "type": "boolean"
+        },
+        "sponsorName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sponsorHeadline": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sponsorBody": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "sponsorUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sponsorCta": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cashappTag",
+        "priceMonthlyCents",
+        "sponsorEnabled",
+        "sponsorName",
+        "sponsorHeadline",
+        "sponsorBody",
+        "sponsorUrl",
+        "sponsorCta",
+        "updatedAt"
+      ]
+    },
+    "PaymentRequestRecord": {
+      "title": "PaymentRequestRecord",
+      "description": "Manual Cash App payment verification request submitted by a signed-in player for moderator approval.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "cashappHandle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "amountUsdCents": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "recipientEmail",
+        "cashappHandle",
+        "durationDays",
+        "amountUsdCents",
+        "note",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -412,6 +596,24 @@
         "$ref": "#/entities/LeaderboardEntry"
       },
       "description": "Public zero-PII leaderboard standings readable by signed-in players and writable strictly by the owner."
+    },
+    "/subGrants/{grantId}": {
+      "schema": {
+        "$ref": "#/entities/SubGrantRecord"
+      },
+      "description": "Mod-managed free Creator Pass grants unlocking video making and higher daily AI token allowance. Strictly writable by the verified moderator account and readable only by the moderator or the matching verified recipient."
+    },
+    "/siteConfig/{docId}": {
+      "schema": {
+        "$ref": "#/entities/MonetizationConfig"
+      },
+      "description": "Zero-PII monetization storefront configuration (Cash App $cashtag & chess-only sponsor slot) writable strictly by the moderator."
+    },
+    "/paymentRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentRequestRecord"
+      },
+      "description": "Cash App payment verification requests created by verified players and reviewed strictly by the moderator."
     }
   }
 }

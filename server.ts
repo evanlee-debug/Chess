@@ -1014,6 +1014,165 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
+
+  // Stripe webhook MUST receive raw body bytes for HMAC signature verification
+  const PAID_SUBS_FILE = path.resolve(DATA_DIR, 'paid_subs.json');
+  if (!PAID_SUBS_FILE.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid paid subscriptions storage path.');
+  }
+  interface PaidSubRecord {
+    emailHash: string;
+    email: string;
+    stripeCustomerId: string;
+    stripeSubscriptionId: string;
+    active: boolean;
+    expiresAtMs: number;
+    updatedAtMs: number;
+  }
+  const paidSubs = new Map<string, PaidSubRecord>();
+  try {
+    if (fs.existsSync(PAID_SUBS_FILE)) {
+      const rawPaid = JSON.parse(fs.readFileSync(PAID_SUBS_FILE, 'utf8')) as Record<
+        string,
+        PaidSubRecord
+      >;
+      if (rawPaid && typeof rawPaid === 'object') {
+        for (const [k, v] of Object.entries(rawPaid)) {
+          if (v && typeof v.emailHash === 'string') paidSubs.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  function persistPaidSubsSafe(): void {
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, {recursive: true});
+      const obj: Record<string, PaidSubRecord> = {};
+      for (const [k, v] of paidSubs.entries()) obj[k] = v;
+      fs.writeFileSync(PAID_SUBS_FILE, JSON.stringify(obj), {encoding: 'utf8', mode: 0o600});
+    } catch {
+      // non-fatal
+    }
+  }
+  function verifyStripeSignature(rawBody: Buffer, sigHeader: string, secret: string): boolean {
+    const parts = sigHeader.split(',').reduce<Record<string, string[]>>((acc, item) => {
+      const [k, v] = item.split('=');
+      if (k && v) {
+        acc[k] = acc[k] || [];
+        acc[k].push(v);
+      }
+      return acc;
+    }, {});
+    const timestamp = parts.t?.[0];
+    const v1Sigs = parts.v1 ?? [];
+    if (!timestamp || v1Sigs.length === 0) return false;
+    const tsNum = Number(timestamp);
+    if (!Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) {
+      return false;
+    }
+    const expectedHex = crypto
+      .createHmac('sha256', secret)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest('hex');
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    return v1Sigs.some((sig) => {
+      try {
+        const providedBuf = Buffer.from(sig, 'hex');
+        return (
+          providedBuf.length === expectedBuf.length &&
+          crypto.timingSafeEqual(providedBuf, expectedBuf)
+        );
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  app.post(
+    '/api/webhooks/stripe',
+    express.raw({type: 'application/json', limit: '512kb'}),
+    (req: Request, res: Response) => {
+      const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+      if (!webhookSecret) {
+        res.status(503).json({error: 'Stripe webhook secret not configured.'});
+        return;
+      }
+      const sigHeader = String(req.headers['stripe-signature'] ?? '');
+      const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+      if (!verifyStripeSignature(rawBuf, sigHeader, webhookSecret)) {
+        res.status(400).json({error: 'Invalid Stripe signature.'});
+        return;
+      }
+      try {
+        const event = JSON.parse(rawBuf.toString('utf8')) as {
+          type?: string;
+          data?: {
+            object?: {
+              id?: string;
+              customer?: string;
+              subscription?: string;
+              customer_email?: string;
+              metadata?: {email?: string; emailHash?: string};
+              current_period_end?: number;
+              status?: string;
+            };
+          };
+        };
+        const obj = event.data?.object ?? {};
+        const emailLower = String(obj.metadata?.email || obj.customer_email || '')
+          .trim()
+          .toLowerCase();
+        const emailHash =
+          obj.metadata?.emailHash ||
+          (emailLower
+            ? crypto.createHash('sha256').update(emailLower).digest('hex')
+            : '');
+
+        if (event.type === 'checkout.session.completed' && emailHash) {
+          paidSubs.set(emailHash, {
+            emailHash,
+            email: emailLower,
+            stripeCustomerId: String(obj.customer ?? ''),
+            stripeSubscriptionId: String(obj.subscription ?? obj.id ?? ''),
+            active: true,
+            expiresAtMs: Date.now() + 33 * 24 * 60 * 60 * 1000,
+            updatedAtMs: Date.now(),
+          });
+          persistPaidSubsSafe();
+        } else if (event.type === 'customer.subscription.deleted' && obj.id) {
+          for (const rec of paidSubs.values()) {
+            if (rec.stripeSubscriptionId === obj.id) {
+              rec.active = false;
+              rec.expiresAtMs = Date.now();
+              rec.updatedAtMs = Date.now();
+            }
+          }
+          persistPaidSubsSafe();
+        } else if (
+          (event.type === 'invoice.paid' || event.type === 'customer.subscription.updated') &&
+          obj.subscription
+        ) {
+          for (const rec of paidSubs.values()) {
+            if (rec.stripeSubscriptionId === obj.subscription || rec.stripeCustomerId === obj.customer) {
+              rec.active = obj.status !== 'canceled' && obj.status !== 'unpaid';
+              rec.expiresAtMs =
+                typeof obj.current_period_end === 'number'
+                  ? obj.current_period_end * 1000
+                  : Date.now() + 33 * 24 * 60 * 60 * 1000;
+              rec.updatedAtMs = Date.now();
+            }
+          }
+          persistPaidSubsSafe();
+        }
+        res.json({received: true});
+      } catch {
+        res.status(400).json({error: 'Malformed webhook event.'});
+      }
+    },
+  );
+
   app.use(express.json({limit: '512kb'}));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -1835,6 +1994,115 @@ async function startServer() {
     }
   });
 
+  app.get('/api/lichess/player/:username', async (req: Request, res: Response) => {
+    const rawUser = String(req.params.username ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{2,30}$/.test(rawUser)) {
+      res.status(400).json({error: 'Enter a valid Lichess username (letters, numbers, _, -).'});
+      return;
+    }
+
+    const headers = {'User-Agent': 'ChessEon/1.0 (https://chesseon.app)'};
+    try {
+      const [profileRes, gamesRes] = await Promise.all([
+        fetch(`https://lichess.org/api/user/${encodeURIComponent(rawUser)}`, {
+          headers: {...headers, Accept: 'application/json'},
+        }),
+        fetch(
+          `https://lichess.org/api/games/user/${encodeURIComponent(rawUser)}?max=6&pgnInJson=true&clocks=false&evals=false&opening=false`,
+          {headers: {...headers, Accept: 'application/x-ndjson'}},
+        ),
+      ]);
+
+      if (!profileRes.ok) {
+        res.status(profileRes.status === 404 ? 404 : 502).json({
+          error:
+            profileRes.status === 404
+              ? `Lichess user "${rawUser}" was not found.`
+              : 'Unable to reach Lichess public API right now.',
+        });
+        return;
+      }
+
+      const profileJson = (await profileRes.json()) as Record<string, any>;
+      const perfs = (profileJson.perfs ?? {}) as Record<string, {rating?: number; games?: number}>;
+
+      const recentGames: Array<{
+        id: string;
+        url: string;
+        variant: string;
+        speed: string;
+        white: string;
+        black: string;
+        whiteRating: number;
+        blackRating: number;
+        pgn: string;
+        endTime: number;
+      }> = [];
+
+      if (gamesRes.ok) {
+        const ndjsonText = await gamesRes.text();
+        const lines = ndjsonText
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+        for (const line of lines.slice(0, 6)) {
+          try {
+            const g = JSON.parse(line) as Record<string, any>;
+            const id = String(g.id ?? '');
+            recentGames.push({
+              id,
+              url: id ? `https://lichess.org/${id}` : 'https://lichess.org',
+              variant: String(g.variant ?? 'standard'),
+              speed: String(g.speed ?? 'rapid'),
+              white: String(g.players?.white?.user?.name ?? 'White'),
+              black: String(g.players?.black?.user?.name ?? 'Black'),
+              whiteRating: Number(g.players?.white?.rating ?? 0),
+              blackRating: Number(g.players?.black?.rating ?? 0),
+              pgn: String(g.pgn ?? ''),
+              endTime: Number(g.lastMoveAt ?? g.createdAt ?? 0),
+            });
+          } catch {
+            // Skip malformed NDJSON line
+          }
+        }
+      }
+
+      const pickPerf = (key: string) =>
+        typeof perfs[key]?.rating === 'number' && (perfs[key]?.games ?? 0) > 0
+          ? Number(perfs[key].rating)
+          : null;
+
+      res.json({
+        profile: {
+          username: String(profileJson.username ?? rawUser),
+          title: profileJson.title ? String(profileJson.title) : null,
+          url: String(profileJson.url ?? `https://lichess.org/@/${rawUser}`),
+          online: Boolean(profileJson.online),
+          playing: profileJson.playing ? String(profileJson.playing) : null,
+          totalGames: Number(profileJson.count?.all ?? 0),
+        },
+        ratings: {
+          rapid: pickPerf('rapid'),
+          blitz: pickPerf('blitz'),
+          bullet: pickPerf('bullet'),
+          atomic: pickPerf('atomic'),
+          crazyhouse: pickPerf('crazyhouse'),
+          antichess: pickPerf('antichess'),
+          kingOfTheHill: pickPerf('kingOfTheHill'),
+          threeCheck: pickPerf('threeCheck'),
+          horde: pickPerf('horde'),
+          racingKings: pickPerf('racingKings'),
+          chess960: pickPerf('chess960'),
+        },
+        recentGames,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to connect to Lichess API.',
+      });
+    }
+  });
+
   // =========================================================================
   // Bot Voice & Conversational Routes (Optional AI key; browser fallback works without it)
   // =========================================================================
@@ -1996,6 +2264,811 @@ async function startServer() {
               ? 400
               : 500;
       res.status(statusCode).json({error: message});
+    }
+  });
+
+  // =========================================================================
+  // Free Beta Mode: Everything unlocked for all players (videos, ad-free, 32 AI chats/24h).
+  // Flip BETA_FREE_ALL_ACCESS to false later to re-enable Creator Pass tiers.
+  // =========================================================================
+  const BETA_FREE_ALL_ACCESS = true;
+  const MOD_ACCOUNT_EMAIL = 'gugfghdgg@gmail.com';
+  const DAY_WINDOW_MS = 24 * 60 * 60 * 1000;
+  const FREE_DAILY_AI_CHATS = 8;
+  const CREATOR_PASS_DAILY_AI_CHATS = 32;
+  const FREE_DAILY_AI_TOKENS = 6_000;
+  const CREATOR_PASS_DAILY_AI_TOKENS = 60_000;
+  const MAX_ADS_PER_DAY = 3;
+  const BONUS_CHATS_PER_AD = 2;
+  const BONUS_TOKENS_PER_AD = 2_000;
+  const MIN_AD_VIEW_MS = 15_000;
+  const AI_USAGE_FILE = path.resolve(DATA_DIR, 'ai_usage.json');
+  if (!AI_USAGE_FILE.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid AI usage storage path.');
+  }
+
+  function readFirebaseDatabaseId(): string {
+    try {
+      const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+          firestoreDatabaseId?: string;
+        };
+        if (parsed.firestoreDatabaseId) return parsed.firestoreDatabaseId;
+      }
+    } catch {
+      // ignore
+    }
+    return 'ai-studio-chesspiecemaster-85403fe4-5e4b-470e-b73b-94057a536ffd';
+  }
+  const FIREBASE_DATABASE_ID = readFirebaseDatabaseId();
+
+  interface DailyAiUsageEntry {
+    windowStartMs: number;
+    tokens: number;
+    chats: number;
+    videos: number;
+    adsWatched: number;
+    bonusVideoTeasers: number;
+  }
+
+  interface EntitlementInfo {
+    key: string;
+    plan: 'free' | 'creator_pass';
+    source: 'free' | 'gift' | 'paid' | 'mod';
+    isMod: boolean;
+    canMakeVideos: boolean;
+    adFree: boolean;
+    limitTokens: number;
+    usedTokens: number;
+    remainingTokens: number;
+    limitChats: number;
+    usedChats: number;
+    remainingChats: number;
+    adsWatched: number;
+    maxAdsPerDay: number;
+    bonusVideoTeasers: number;
+    videosUsed: number;
+    resetsAtMs: number;
+    day: string;
+    email: string | null;
+    expiresAtMs: number;
+  }
+
+  const dailyAiUsage = new Map<string, DailyAiUsageEntry>();
+  const usedAdNonces = new Set<string>();
+  try {
+    if (fs.existsSync(AI_USAGE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(AI_USAGE_FILE, 'utf8')) as Record<
+        string,
+        Partial<DailyAiUsageEntry>
+      >;
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) {
+          if (v && typeof v.windowStartMs === 'number' && v.windowStartMs + DAY_WINDOW_MS > Date.now()) {
+            dailyAiUsage.set(k, {
+              windowStartMs: v.windowStartMs,
+              tokens: Math.max(0, Math.round(Number(v.tokens ?? 0))),
+              chats: Math.max(0, Math.round(Number(v.chats ?? 0))),
+              videos: Math.max(0, Math.round(Number(v.videos ?? 0))),
+              adsWatched: Math.max(0, Math.round(Number(v.adsWatched ?? 0))),
+              bonusVideoTeasers: Math.max(0, Math.round(Number(v.bonusVideoTeasers ?? 0))),
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // start with fresh in-memory usage map if file unreadable
+  }
+
+  function currentUtcDay(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function getUsageEntry(key: string): DailyAiUsageEntry {
+    const now = Date.now();
+    const existing = dailyAiUsage.get(key);
+    if (!existing || existing.windowStartMs + DAY_WINDOW_MS <= now) {
+      const fresh: DailyAiUsageEntry = {
+        windowStartMs: now,
+        tokens: 0,
+        chats: 0,
+        videos: 0,
+        adsWatched: 0,
+        bonusVideoTeasers: 0,
+      };
+      dailyAiUsage.set(key, fresh);
+      return fresh;
+    }
+    return existing;
+  }
+
+  function persistAiUsageSafe(): void {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, {recursive: true});
+      }
+      const now = Date.now();
+      const obj: Record<string, DailyAiUsageEntry> = {};
+      for (const [k, v] of dailyAiUsage.entries()) {
+        if (v.windowStartMs + DAY_WINDOW_MS > now) obj[k] = v;
+      }
+      fs.writeFileSync(AI_USAGE_FILE, JSON.stringify(obj), {encoding: 'utf8', mode: 0o600});
+    } catch {
+      // non-fatal disk persistence error
+    }
+  }
+
+  function hashEmailForGrantId(email: string): string {
+    return crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+  }
+
+  function extractBearerToken(req: Request): string | null {
+    const header = req.headers.authorization;
+    if (typeof header === 'string' && header.startsWith('Bearer ')) {
+      const token = header.slice(7).trim();
+      return token.length > 20 ? token : null;
+    }
+    return null;
+  }
+
+  function buildEntitlement(
+    key: string,
+    plan: 'free' | 'creator_pass',
+    source: 'free' | 'gift' | 'paid' | 'mod',
+    email: string | null,
+    expiresAtMs: number,
+  ): EntitlementInfo {
+    const usage = getUsageEntry(key);
+    const effectivePlan: 'free' | 'creator_pass' = BETA_FREE_ALL_ACCESS ? 'creator_pass' : plan;
+    const isPaid = effectivePlan === 'creator_pass';
+    const baseTokens = isPaid ? CREATOR_PASS_DAILY_AI_TOKENS : FREE_DAILY_AI_TOKENS;
+    const baseChats = isPaid ? CREATOR_PASS_DAILY_AI_CHATS : FREE_DAILY_AI_CHATS;
+    const limitTokens = baseTokens + (isPaid ? 0 : usage.adsWatched * BONUS_TOKENS_PER_AD);
+    const limitChats = baseChats + (isPaid ? 0 : usage.adsWatched * BONUS_CHATS_PER_AD);
+    return {
+      key,
+      plan: effectivePlan,
+      source: BETA_FREE_ALL_ACCESS && source !== 'mod' ? 'free' : source,
+      isMod: source === 'mod',
+      canMakeVideos: isPaid,
+      adFree: isPaid,
+      limitTokens,
+      usedTokens: usage.tokens,
+      remainingTokens: Math.max(0, limitTokens - usage.tokens),
+      limitChats,
+      usedChats: usage.chats,
+      remainingChats: Math.max(0, limitChats - usage.chats),
+      adsWatched: usage.adsWatched,
+      maxAdsPerDay: MAX_ADS_PER_DAY,
+      bonusVideoTeasers: usage.bonusVideoTeasers,
+      videosUsed: usage.videos,
+      resetsAtMs: usage.windowStartMs + DAY_WINDOW_MS,
+      day: currentUtcDay(),
+      email,
+      expiresAtMs,
+    };
+  }
+
+  function toPublicQuota(ent: EntitlementInfo) {
+    return {
+      plan: ent.plan,
+      source: ent.source,
+      isMod: ent.isMod,
+      canMakeVideos: ent.canMakeVideos,
+      adFree: ent.adFree,
+      usedTokens: ent.usedTokens,
+      limitTokens: ent.limitTokens,
+      remainingTokens: ent.remainingTokens,
+      usedChats: ent.usedChats,
+      limitChats: ent.limitChats,
+      remainingChats: ent.remainingChats,
+      adsWatched: ent.adsWatched,
+      maxAdsPerDay: ent.maxAdsPerDay,
+      bonusVideoTeasers: ent.bonusVideoTeasers,
+      videosUsed: ent.videosUsed,
+      resetsAtMs: ent.resetsAtMs,
+      day: ent.day,
+      expiresAtMs: ent.expiresAtMs,
+    };
+  }
+
+  async function resolveAiEntitlement(req: Request): Promise<EntitlementInfo> {
+    const ipKey = `ip:${String(req.ip || req.socket.remoteAddress || 'anon').slice(0, 64)}`;
+    const token = extractBearerToken(req);
+
+    if (!token) {
+      return buildEntitlement(ipKey, 'free', 'free', null, 0);
+    }
+
+    try {
+      const verified = await verifyFirebaseIdToken(token, FIREBASE_PROJECT_ID);
+      const emailLower = verified.email ? verified.email.trim().toLowerCase() : null;
+      const key = `uid:${verified.uid}`;
+
+      if (verified.emailVerified && emailLower === MOD_ACCOUNT_EMAIL) {
+        return buildEntitlement(key, 'creator_pass', 'mod', emailLower, 0);
+      }
+
+      if (verified.emailVerified && emailLower) {
+        const grantId = hashEmailForGrantId(emailLower);
+
+        // 1. Check verified Stripe subscription (Cash App Pay / Card)
+        const paidRec = paidSubs.get(grantId);
+        if (paidRec && paidRec.active && paidRec.expiresAtMs > Date.now()) {
+          return buildEntitlement(key, 'creator_pass', 'paid', emailLower, paidRec.expiresAtMs);
+        }
+
+        // 2. Check Mod Free-Gift grant in Firestore (enforced by Firestore Security Rules)
+        const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          FIREBASE_PROJECT_ID,
+        )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/subGrants/${grantId}`;
+        const fsResp = await fetch(fsUrl, {
+          headers: {Authorization: `Bearer ${token}`},
+        });
+        if (fsResp.ok) {
+          const docJson = (await fsResp.json()) as {
+            fields?: {
+              active?: {booleanValue?: boolean};
+              expiresAtMs?: {integerValue?: string | number};
+              plan?: {stringValue?: string};
+            };
+          };
+          const active = Boolean(docJson.fields?.active?.booleanValue);
+          const planStr = String(docJson.fields?.plan?.stringValue ?? '');
+          const expiresRaw = docJson.fields?.expiresAtMs?.integerValue;
+          const expiresAtMs = expiresRaw !== undefined ? Number(expiresRaw) : 0;
+          const notExpired = expiresAtMs === 0 || expiresAtMs > Date.now();
+          if (active && planStr === 'creator_pass' && notExpired) {
+            return buildEntitlement(key, 'creator_pass', 'gift', emailLower, expiresAtMs);
+          }
+        }
+      }
+
+      return buildEntitlement(key, 'free', 'free', emailLower, 0);
+    } catch {
+      return buildEntitlement(ipKey, 'free', 'free', null, 0);
+    }
+  }
+
+  function recordAiTokens(
+    entitlement: EntitlementInfo,
+    addedTokens: number,
+    kind: 'review' | 'video',
+  ) {
+    const entry = getUsageEntry(entitlement.key);
+    entry.tokens += Math.max(0, Math.round(addedTokens));
+    if (kind === 'review') entry.chats += 1;
+    if (kind === 'video') entry.videos += 1;
+    persistAiUsageSafe();
+    return toPublicQuota(
+      buildEntitlement(
+        entitlement.key,
+        entitlement.plan,
+        entitlement.source,
+        entitlement.email,
+        entitlement.expiresAtMs,
+      ),
+    );
+  }
+
+  app.get('/api/ai/entitlement', async (req: Request, res: Response) => {
+    const ent = await resolveAiEntitlement(req);
+    res.json(toPublicQuota(ent));
+  });
+
+  // =========================================================================
+  // Stripe Checkout (Cash App Pay + Card) & Billing Status
+  // =========================================================================
+  app.get('/api/billing/status', (_req: Request, res: Response) => {
+    const stripeReady = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.startsWith('sk_'));
+    const rawPrice = Number(process.env.STRIPE_PRICE_MONTHLY_USD_CENTS || '399');
+    const priceMonthlyCents = Number.isFinite(rawPrice) && rawPrice >= 100 ? Math.round(rawPrice) : 399;
+    res.json({
+      stripeConfigured: stripeReady,
+      webhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+      priceMonthlyCents,
+      cashappFallbackTag: String(process.env.CASHAPP_CASHTAG ?? '').trim().slice(0, 32),
+      adsenseClientId: String(process.env.VITE_ADSENSE_CLIENT_ID ?? '').trim().slice(0, 48),
+      adsenseRewardSlot: String(process.env.VITE_ADSENSE_REWARD_SLOT ?? '').trim().slice(0, 48),
+    });
+  });
+
+  app.post('/api/billing/create-checkout-session', async (req: Request, res: Response) => {
+    const stripeKey = process.env.STRIPE_SECRET_KEY || '';
+    if (!stripeKey.startsWith('sk_')) {
+      res.status(503).json({
+        error: 'Automatic Stripe Cash App Pay is not configured yet. Add STRIPE_SECRET_KEY in Secrets or pay via manual $cashtag request below.',
+      });
+      return;
+    }
+
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({error: 'Sign in with Google first so your subscription attaches to your account.'});
+      return;
+    }
+
+    try {
+      const verified = await verifyFirebaseIdToken(token, FIREBASE_PROJECT_ID);
+      if (!verified.email || !verified.emailVerified) {
+        res.status(400).json({error: 'A verified Google email is required to subscribe.'});
+        return;
+      }
+      const emailLower = verified.email.trim().toLowerCase();
+      const emailHash = hashEmailForGrantId(emailLower);
+      const rawPrice = Number(process.env.STRIPE_PRICE_MONTHLY_USD_CENTS || '399');
+      const unitAmount = Number.isFinite(rawPrice) && rawPrice >= 100 ? Math.round(rawPrice) : 399;
+      const origin = String(
+        process.env.APP_URL || `${req.protocol}://${req.get('host')}`,
+      ).replace(/\/+$/, '');
+
+      const params = new URLSearchParams({
+        mode: 'subscription',
+        'payment_method_types[0]': 'card',
+        'payment_method_types[1]': 'cashapp',
+        customer_email: emailLower,
+        success_url: `${origin}/?billing=success`,
+        cancel_url: `${origin}/?billing=cancel`,
+        'line_items[0][price_data][currency]': 'usd',
+        'line_items[0][price_data][unit_amount]': String(unitAmount),
+        'line_items[0][price_data][recurring][interval]': 'month',
+        'line_items[0][price_data][product_data][name]': 'ChessEon Creator Pass',
+        'line_items[0][price_data][product_data][description]':
+          '32 AI chats/24h, full 3D review videos & dual AI voice, ad-free. Core chess stays free!',
+        'line_items[0][quantity]': '1',
+        'metadata[email]': emailLower,
+        'metadata[emailHash]': emailHash,
+        'metadata[uid]': verified.uid,
+      });
+
+      const stripeResp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+      const stripeData = (await stripeResp.json()) as {url?: string; error?: {message?: string}};
+      if (!stripeResp.ok || !stripeData.url) {
+        res.status(502).json({
+          error: stripeData.error?.message || 'Unable to create Stripe Cash App checkout session.',
+        });
+        return;
+      }
+      res.json({url: stripeData.url});
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to start checkout.',
+      });
+    }
+  });
+
+  // =========================================================================
+  // Anti-Bot Signed Chess-Only Rewarded Ad Unlock (+2 AI Chats / +1 Teaser)
+  // Strictly capped at 3 real 15s views per 24h (zero bot/spam farming)
+  // =========================================================================
+  app.post('/api/ai/start-ad-reward', async (req: Request, res: Response) => {
+    const ent = await resolveAiEntitlement(req);
+    if (ent.adsWatched >= MAX_ADS_PER_DAY) {
+      res.status(429).json({
+        error: `Daily rewarded ad cap reached (${MAX_ADS_PER_DAY}/${MAX_ADS_PER_DAY}). Come back in a few hours or upgrade to Creator Pass.`,
+        quota: toPublicQuota(ent),
+      });
+      return;
+    }
+    const payload = Buffer.from(
+      JSON.stringify({
+        key: ent.key,
+        iat: Date.now(),
+        nonce: crypto.randomBytes(10).toString('hex'),
+      }),
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(`adreward.${payload}`)
+      .digest('base64url');
+    res.json({
+      challengeToken: `${payload}.${sig}`,
+      minWatchSeconds: Math.round(MIN_AD_VIEW_MS / 1000),
+      adsWatched: ent.adsWatched,
+      maxAdsPerDay: MAX_ADS_PER_DAY,
+    });
+  });
+
+  app.post('/api/ai/claim-ad-reward', async (req: Request, res: Response) => {
+    const ent = await resolveAiEntitlement(req);
+    const challengeToken = String((req.body as {challengeToken?: string})?.challengeToken ?? '').trim();
+    const parts = challengeToken.split('.');
+    if (parts.length !== 2) {
+      res.status(400).json({error: 'Invalid ad reward token.'});
+      return;
+    }
+    const [payloadB64, providedSig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(`adreward.${payloadB64}`)
+      .digest('base64url');
+    const a = Buffer.from(expectedSig);
+    const b = Buffer.from(providedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(400).json({error: 'Invalid ad verification signature.'});
+      return;
+    }
+    let decoded: {key?: string; iat?: number; nonce?: string};
+    try {
+      decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        key?: string;
+        iat?: number;
+        nonce?: string;
+      };
+    } catch {
+      res.status(400).json({error: 'Malformed ad reward payload.'});
+      return;
+    }
+    if (decoded.key !== ent.key || !decoded.nonce || typeof decoded.iat !== 'number') {
+      res.status(403).json({error: 'Ad reward does not match this session.'});
+      return;
+    }
+    if (usedAdNonces.has(decoded.nonce)) {
+      res.status(409).json({error: 'This ad reward was already claimed.'});
+      return;
+    }
+    const elapsed = Date.now() - decoded.iat;
+    if (elapsed < MIN_AD_VIEW_MS - 1000) {
+      res.status(400).json({
+        error: `Please finish watching the full ${Math.round(MIN_AD_VIEW_MS / 1000)}s chess sponsor clip first.`,
+      });
+      return;
+    }
+    const entry = getUsageEntry(ent.key);
+    if (entry.adsWatched >= MAX_ADS_PER_DAY) {
+      res.status(429).json({error: `Daily rewarded ad cap reached (${MAX_ADS_PER_DAY}/${MAX_ADS_PER_DAY}).`});
+      return;
+    }
+    if (usedAdNonces.size > 5000) usedAdNonces.clear();
+    usedAdNonces.add(decoded.nonce);
+    entry.adsWatched += 1;
+    entry.bonusVideoTeasers += 1;
+    persistAiUsageSafe();
+
+    const updated = toPublicQuota(
+      buildEntitlement(ent.key, ent.plan, ent.source, ent.email, ent.expiresAtMs),
+    );
+    res.json({
+      rewarded: true,
+      bonusChats: BONUS_CHATS_PER_AD,
+      bonusTokens: BONUS_TOKENS_PER_AD,
+      bonusVideoTeasers: 1,
+      quota: updated,
+    });
+  });
+
+  // =========================================================================
+  // AI "What Did I Do Wrong?" Move-by-Move Reviewer + Dual-Speaker Story TTS
+  // =========================================================================
+  app.post('/api/ai/review-wrong-moves', async (req: Request, res: Response) => {
+    const activeKey = process.env.GEMINI_API_KEY;
+    if (!activeKey) {
+      res.status(503).json({
+        error: 'AI review key is not configured in Settings > Secrets. Board arrows remain active.',
+      });
+      return;
+    }
+
+    const entitlement = await resolveAiEntitlement(req);
+    if (entitlement.remainingChats <= 0) {
+      const hrs = Math.max(1, Math.ceil((entitlement.resetsAtMs - Date.now()) / (60 * 60 * 1000)));
+      res.status(429).json({
+        error: `You used all ${entitlement.limitChats} free beta AI chats for this 24-hour window. Resets in ~${hrs}h. All board analysis & arrows stay unlimited!`,
+        quota: toPublicQuota(entitlement),
+      });
+      return;
+    }
+
+    if (entitlement.remainingTokens < 250) {
+      res.status(429).json({
+        error: `24-hour AI token limit reached (${entitlement.usedTokens.toLocaleString()}/${entitlement.limitTokens.toLocaleString()}). Board analysis & red/green arrows stay free & unlimited!`,
+        quota: toPublicQuota(entitlement),
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      religion?: string;
+      mentorName?: string;
+      playerName?: string;
+      mistakes?: Array<{
+        ply?: number;
+        moveNumber?: number;
+        color?: string;
+        playedSan?: string;
+        playedFrom?: string;
+        playedTo?: string;
+        bestMoveSan?: string;
+        cpLoss?: number;
+        classification?: string;
+        pvSan?: string[];
+      }>;
+    };
+
+    const rawMistakes = Array.isArray(body.mistakes) ? body.mistakes.slice(0, 8) : [];
+    if (rawMistakes.length === 0) {
+      res.status(400).json({error: 'No mistake moves provided to review.'});
+      return;
+    }
+
+    const mentorName = String(body.mentorName ?? 'Archangel Michael').trim().slice(0, 60);
+    const playerName = String(body.playerName ?? 'Tommy').trim().slice(0, 40);
+    const sanitizedMistakes = rawMistakes.map((m, idx) => ({
+      index: idx + 1,
+      ply: Number(m.ply ?? idx + 1),
+      moveNumber: Number(m.moveNumber ?? 1),
+      color: m.color === 'b' ? 'Black' : 'White',
+      playedSan: String(m.playedSan ?? '').slice(0, 16),
+      playedFrom: String(m.playedFrom ?? '').slice(0, 4),
+      playedTo: String(m.playedTo ?? '').slice(0, 4),
+      bestMoveSan: String(m.bestMoveSan ?? '').slice(0, 16),
+      cpLoss: Math.max(0, Math.round(Number(m.cpLoss ?? 0))),
+      classification: String(m.classification ?? 'mistake').slice(0, 20),
+      pvLine: Array.isArray(m.pvSan) ? m.pvSan.slice(0, 5).map((s) => String(s).slice(0, 16)).join(' ') : '',
+    }));
+
+    const client =
+      ai ??
+      new GoogleGenAI({
+        apiKey: activeKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+    const promptText = `Review these ${sanitizedMistakes.length} key mistakes move-by-move as ${mentorName} coaching ${playerName}:\n${JSON.stringify(sanitizedMistakes, null, 2)}`;
+
+    try {
+      const interaction = await client.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction: `You are ${mentorName}, a warm, encouraging, ultra-clear 3D animated chess mentor reviewing a game side-by-side with a curious 10-year-old boy named ${playerName}.
+Explain every wrong move simply and kindly so a beginner (100-500 Elo) immediately gets it!
+Never shame the player. Keep each spoken line short and lively (1-2 crisp sentences max) so it sounds great read aloud as a movie scene dialogue.
+Return strict JSON matching the schema.`,
+        input: promptText,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              summary: {type: 'string', description: 'Short 1-2 sentence encouraging overview of the game.'},
+              episodes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    ply: {type: 'integer'},
+                    headline: {type: 'string', description: 'Short punchy title like "Knight Walked Into a Trap"'},
+                    whatWentWrong: {type: 'string', description: 'Plain-English explanation of why the played move hurt.'},
+                    whyBetterWorks: {type: 'string', description: 'Plain-English explanation of why the best move is safer or stronger.'},
+                    mentorLine: {type: 'string', description: 'Short spoken line from the mentor addressing Tommy kindly.'},
+                    tommyLine: {type: 'string', description: 'Short curious or aha spoken reaction line from Tommy.'},
+                  },
+                  required: ['ply', 'headline', 'whatWentWrong', 'whyBetterWorks', 'mentorLine', 'tommyLine'],
+                },
+              },
+            },
+            required: ['summary', 'episodes'],
+          },
+        },
+      });
+
+      const rawText = (interaction.output_text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({error: 'Empty review returned from Gemini.'});
+        return;
+      }
+
+      const usageMeta = (interaction as unknown as {usage?: {total_tokens?: number}}).usage;
+      const tokenCost =
+        typeof usageMeta?.total_tokens === 'number' && usageMeta.total_tokens > 0
+          ? Math.round(usageMeta.total_tokens)
+          : Math.max(250, Math.ceil((promptText.length + rawText.length + 320) / 4));
+      const updatedQuota = recordAiTokens(entitlement, tokenCost, 'review');
+
+      const parsed = JSON.parse(rawText) as {
+        summary?: string;
+        episodes?: Array<{
+          ply: number;
+          headline: string;
+          whatWentWrong: string;
+          whyBetterWorks: string;
+          mentorLine: string;
+          tommyLine: string;
+        }>;
+      };
+
+      res.json({
+        summary: String(parsed.summary ?? ''),
+        episodes: Array.isArray(parsed.episodes) ? parsed.episodes : [],
+        tokensUsedThisCall: tokenCost,
+        quota: updatedQuota,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate AI game review.';
+      const statusCode =
+        message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
+          ? 429
+          : message.includes('403') || message.includes('PERMISSION_DENIED')
+            ? 403
+            : message.includes('400') || message.includes('API_KEY_INVALID')
+              ? 400
+              : 500;
+      res.status(statusCode).json({error: message});
+    }
+  });
+
+  app.post('/api/ai/review-tts', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      mentorName?: string;
+      mentorVoice?: string;
+      mentorStyle?: string;
+      mentorLine?: string;
+      tommyLine?: string;
+      teaser?: boolean;
+    };
+
+    const entitlement = await resolveAiEntitlement(req);
+    const isTeaserAllowed = body.teaser === true || entitlement.bonusVideoTeasers > 0;
+    if (!entitlement.canMakeVideos && !isTeaserAllowed) {
+      res.status(403).json({
+        error: 'Video voice narration is temporarily unavailable.',
+        fallback: 'locked',
+      });
+      return;
+    }
+
+    if (entitlement.remainingTokens < 180) {
+      res.status(429).json({
+        error: `Daily AI token limit reached (${entitlement.usedTokens.toLocaleString()}/${entitlement.limitTokens.toLocaleString()}).`,
+        fallback: 'browser',
+        reason: 'token_limit',
+      });
+      return;
+    }
+
+    const mentorName = String(body.mentorName ?? 'Mentor').trim().slice(0, 40) || 'Mentor';
+    const mentorLine = String(body.mentorLine ?? '').trim().slice(0, 320);
+    const tommyLine = String(body.tommyLine ?? '').trim().slice(0, 220);
+    const validVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+    const mentorVoice = (validVoices.has(String(body.mentorVoice))
+      ? String(body.mentorVoice)
+      : 'Charon') as PrebuiltVoiceName;
+    const mentorStyle =
+      String(body.mentorStyle ?? 'Warm, encouraging chess mentor speaking to a young student')
+        .trim()
+        .slice(0, 140);
+
+    if (!mentorLine && !tommyLine) {
+      res.status(400).json({error: 'Dialogue lines are required.'});
+      return;
+    }
+
+    const cacheKey = `dual::${mentorVoice}::${mentorName}::${mentorLine}::${tommyLine}`;
+    const cached = ttsCache.get(cacheKey);
+    if (cached) {
+      res.json({...cached, quota: recordAiTokens(entitlement, 0, 'video')});
+      return;
+    }
+
+    const activeKey = process.env.GEMINI_API_KEY;
+    if (!activeKey || Date.now() < ttsQuotaCooldownUntil) {
+      res.json({
+        fallback: 'browser',
+        reason: activeKey ? 'quota_cooldown' : 'no_api_key',
+      });
+      return;
+    }
+
+    const client =
+      ttsAi ??
+      new GoogleGenAI({
+        apiKey: activeKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+    try {
+      const inputs: Array<{
+        type: 'text';
+        text: string;
+        annotations: Array<{type: 'speech_metadata'; speaker: string; style: string}>;
+      }> = [];
+      if (mentorLine) {
+        inputs.push({
+          type: 'text',
+          text: `${mentorName}: ${mentorLine}`,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              speaker: mentorName,
+              style: mentorStyle,
+            },
+          ],
+        });
+      }
+      if (tommyLine) {
+        inputs.push({
+          type: 'text',
+          text: `Tommy: ${tommyLine}`,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              speaker: 'Tommy',
+              style: 'Bright, curious, friendly 10-year-old boy learning chess',
+            },
+          ],
+        });
+      }
+
+      const interaction = await client.interactions.create({
+        model: 'gemini-3.8-flash-tts',
+        input: inputs,
+        response_format: {type: 'audio'},
+        generation_config: {
+          speech_config: {
+            speakers: [
+              {speaker: mentorName, voice: mentorVoice},
+              {speaker: 'Tommy', voice: 'Puck'},
+            ],
+          },
+        },
+        store: false,
+      });
+
+      const base64Audio = interaction.output_audio?.data;
+      if (!base64Audio) {
+        res.json({fallback: 'browser', reason: 'empty_audio'});
+        return;
+      }
+
+      const rawMime = String(interaction.output_audio?.mime_type || 'audio/wav');
+      const finalAudioBase64 =
+        rawMime.startsWith('audio/wav') || rawMime.startsWith('audio/mpeg') || rawMime.startsWith('audio/ogg')
+          ? base64Audio
+          : wrapPcmAsWav(base64Audio, 24000);
+      const finalMimeType =
+        rawMime.startsWith('audio/wav') || rawMime.startsWith('audio/mpeg') || rawMime.startsWith('audio/ogg')
+          ? rawMime.split(';')[0]
+          : 'audio/wav';
+
+      const payload = {audioBase64: finalAudioBase64, mimeType: finalMimeType};
+      if (ttsCache.size >= MAX_SERVER_TTS_CACHE) {
+        const oldest = ttsCache.keys().next().value;
+        if (oldest) ttsCache.delete(oldest);
+      }
+      ttsCache.set(cacheKey, payload);
+      const ttsTokens = Math.max(200, Math.ceil((mentorLine.length + tommyLine.length) * 1.4));
+      res.json({...payload, quota: recordAiTokens(entitlement, ttsTokens, 'video')});
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate dual-voice audio.';
+      if (
+        message.includes('429') ||
+        message.includes('RESOURCE_EXHAUSTED') ||
+        message.includes('quota')
+      ) {
+        ttsQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
+        res.json({fallback: 'browser', reason: 'quota_exhausted'});
+        return;
+      }
+      res.json({fallback: 'browser', reason: 'tts_error'});
     }
   });
 
@@ -2404,6 +3477,186 @@ async function startServer() {
       ...(includeToc ? {toc: cached.toc} : {}),
       sourceUrl: cached.sourceUrl,
     });
+  });
+
+  // =========================================================================
+  // Free Legal Comics Proxy (CC BY 4.0 Pepper&Carrot + PD Vintage Comics)
+  // =========================================================================
+  interface PepperCarrotRawEpisode {
+    name: string;
+    total_pages: number;
+    translated_languages?: string[];
+    pages?: Record<string, string>;
+  }
+
+  interface ComicCatalogItem {
+    id: string;
+    title: string;
+    author: string;
+    year: string;
+    issueNumber: number;
+    coverUrl: string;
+    pageUrls: string[];
+    pageCount: number;
+    license: 'CC BY 4.0' | 'Public Domain';
+    licenseUrl: string;
+    sourceUrl: string;
+    sourceName: string;
+  }
+
+  let pepperCarrotCache: {ts: number; items: ComicCatalogItem[]} | null = null;
+  const COMICS_CACHE_TTL_MS = 60 * 60 * 1000;
+
+  function formatPepperCarrotTitle(rawName: string): {num: number; title: string} {
+    const match = rawName.match(/^ep(\d+)_(.+)$/i);
+    const num = match ? Number(match[1]) : 0;
+    const rawTitle = match ? match[2] : rawName;
+    const title = rawTitle
+      .replace(/-s-/g, '’s ')
+      .replace(/-/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {num, title: title || rawName};
+  }
+
+  function isAllowedComicImageUrl(rawUrl: string): URL | null {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'www.peppercarrot.com' && parsed.pathname.startsWith('/0_sources/')) {
+        return parsed;
+      }
+      if (host === 'archive.org' && parsed.pathname.startsWith('/download/')) {
+        return parsed;
+      }
+      if (host.endsWith('.us.archive.org') && parsed.pathname.startsWith('/BookReader/')) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/api/comics/peppercarrot', async (_req: Request, res: Response) => {
+    if (pepperCarrotCache && Date.now() - pepperCarrotCache.ts < COMICS_CACHE_TTL_MS) {
+      res.json({comics: pepperCarrotCache.items});
+      return;
+    }
+
+    try {
+      const upstream = await fetch('https://www.peppercarrot.com/0_sources/episodes-v1.json', {
+        headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!upstream.ok) {
+        res.status(502).json({error: 'Unable to reach Pepper&Carrot catalog right now.'});
+        return;
+      }
+      const rawList = (await upstream.json()) as PepperCarrotRawEpisode[];
+      const items: ComicCatalogItem[] = [];
+
+      for (const ep of rawList) {
+        if (!ep || !ep.name || !ep.pages) continue;
+        if (Array.isArray(ep.translated_languages) && !ep.translated_languages.includes('en')) {
+          continue;
+        }
+        const {num, title} = formatPepperCarrotTitle(ep.name);
+        const base = `https://www.peppercarrot.com/0_sources/${ep.name}/low-res/en_`;
+        const coverFile = ep.pages.cover;
+        const pageFiles: string[] = [];
+        if (ep.pages.title) pageFiles.push(ep.pages.title);
+        const numericKeys = Object.keys(ep.pages)
+          .filter((k) => /^\d+$/.test(k))
+          .sort((a, b) => Number(a) - Number(b));
+        for (const k of numericKeys) {
+          pageFiles.push(ep.pages[k]);
+        }
+        if (ep.pages.credits) pageFiles.push(ep.pages.credits);
+
+        const proxy = (u: string) => `/api/comics/img?url=${encodeURIComponent(u)}`;
+        const pageUrls = pageFiles.map((f) => proxy(`${base}${f}`));
+        const coverUrl = coverFile ? proxy(`${base}${coverFile}`) : (pageUrls[0] ?? '');
+
+        items.push({
+          id: `pc-${ep.name}`,
+          title: `Ep. ${num}: ${title}`,
+          author: 'David Revoy',
+          year: '2014–2024',
+          issueNumber: num,
+          coverUrl,
+          pageUrls,
+          pageCount: pageUrls.length,
+          license: 'CC BY 4.0',
+          licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+          sourceUrl: `https://www.peppercarrot.com/en/article${num}/`,
+          sourceName: 'Pepper&Carrot (peppercarrot.com)',
+        });
+      }
+
+      pepperCarrotCache = {ts: Date.now(), items};
+      res.json({comics: items});
+    } catch {
+      res.status(502).json({error: 'Pepper&Carrot catalog timed out. Try again shortly.'});
+    }
+  });
+
+  app.get('/api/comics/img', async (req: Request, res: Response) => {
+    const rawUrl = String(req.query.url ?? '').trim();
+    let current = isAllowedComicImageUrl(rawUrl);
+    if (!current) {
+      res.status(400).json({error: 'Disallowed image source.'});
+      return;
+    }
+
+    try {
+      let hops = 0;
+      let upstream: globalThis.Response | null = null;
+      while (hops < 4) {
+        upstream = await fetch(current.toString(), {
+          headers: {'User-Agent': 'ChessEon/1.0 (+https://chesseon.onrender.com)'},
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
+        });
+        if (upstream.status >= 300 && upstream.status < 400) {
+          const location = upstream.headers.get('location');
+          if (!location) break;
+          const nextParsed = isAllowedComicImageUrl(new URL(location, current).toString());
+          if (!nextParsed) {
+            res.status(403).json({error: 'Disallowed redirect target.'});
+            return;
+          }
+          current = nextParsed;
+          hops += 1;
+          continue;
+        }
+        break;
+      }
+
+      if (!upstream || !upstream.ok) {
+        res.status(502).json({error: 'Comic page image unavailable.'});
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!contentType.startsWith('image/')) {
+        res.status(502).json({error: 'Upstream did not return an image.'});
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 8 * 1024 * 1024) {
+        res.status(502).json({error: 'Image too large.'});
+        return;
+      }
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buf);
+    } catch {
+      res.status(502).json({error: 'Failed to load comic page.'});
+    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

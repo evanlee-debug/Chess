@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess, type PieceSymbol, type Square} from 'chess.js';
-import {Crown, Flag, RotateCcw, Users} from 'lucide-react';
+import {Crown, ExternalLink, Flag, RotateCcw, Users} from 'lucide-react';
 import {evaluateStatic, getEngineMove} from '../../engine/chessEngine';
 import {
   applyCrazyhouseDrop,
@@ -594,6 +594,33 @@ export function VariantsModule({
             </button>
           </div>
         </div>
+
+        {/* Direct Live Lichess Variant Launcher */}
+        {(() => {
+          const lichessMap: Partial<Record<VariantType, string>> = {
+            atomic: 'atomic',
+            crazyhouse: 'crazyhouse',
+            antichess: 'antichess',
+            koth: 'kingOfTheHill',
+            'three-check': 'threeCheck',
+            horde: 'horde',
+            'racing-kings': 'racingKings',
+            chess960: 'chess960',
+          };
+          const slug = lichessMap[selectedVariant];
+          const url = slug ? `https://lichess.org/variant/${slug}` : 'https://lichess.org/variant';
+          return (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16263A] hover:bg-[#1E334D] border border-[#38BDF8]/50 text-[#BAE6FD] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
+              Play {activeCatalogMeta.name} Live on Lichess
+            </a>
+          );
+        })()}
 
         {/* Scrollable Grid of all 12 Variants */}
         <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">

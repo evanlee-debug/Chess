@@ -5,6 +5,7 @@ import {
   Bolt,
   Clock,
   Cpu,
+  ExternalLink,
   Flag,
   Lightbulb,
   Play,
@@ -470,14 +471,25 @@ export function MidgameModule({
               Skip memorized openings and jump straight into rich tactical and positional battles with Insta (+2 lead), Quick (10-move sudden death), Classic (3:00 blitz), or untimed plan study.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={launchRandomMidgame}
-            className="px-5 py-3 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-extrabold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Shuffle className="w-4 h-4" />
-            Play Random Midgame
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={launchRandomMidgame}
+              className="px-5 py-3 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-extrabold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Shuffle className="w-4 h-4" />
+              Play Random Midgame
+            </button>
+            <a
+              href="https://zappchess.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-3 rounded-xl bg-[#2A2210] hover:bg-[#3A2E14] border border-[#D4A135]/70 text-[#FEF3C7] font-bold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <ExternalLink className="w-4 h-4 text-[#FACC15]" />
+              Play Live on Zapp Chess
+            </a>
+          </div>
         </div>
 
         {/* Unified Setup Strip */}

@@ -50,7 +50,7 @@ export function MiniPuzzleBoard({
 
   return (
     <div
-      className={`relative ${sizeClass} rounded-xl overflow-hidden border border-[#30363D] grid grid-cols-8 grid-rows-8 shadow-md shrink-0 select-none`}
+      className={`relative ${sizeClass} rounded-xl overflow-hidden border border-[#3B4658] grid grid-cols-8 grid-rows-8 shadow-[0_12px_28px_rgba(0,0,0,0.42)] shrink-0 select-none transition-transform duration-200 hover:scale-[1.02]`}
       aria-label={`Chess puzzle preview, ${turn === 'w' ? 'White' : 'Black'} to move`}
     >
       {cells.map((cell) => (
@@ -60,20 +60,20 @@ export function MiniPuzzleBoard({
           style={{backgroundColor: cell.isLight ? theme.light : theme.dark}}
         >
           {cell.piece && (
-            <div className="w-[86%] h-[86%]">
+            <div className="w-[88%] h-[88%]">
               <PieceSvg type={cell.piece.type} color={cell.piece.color} styleId={pieceStyle} />
             </div>
           )}
         </div>
       ))}
       <span
-        className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded text-[9px] font-bold leading-none shadow ${
+        className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded text-[9px] font-bold leading-none shadow-md ${
           turn === 'w'
-            ? 'bg-white/90 text-[#11151C]'
-            : 'bg-[#11151C]/90 text-[#F7F5F0] border border-white/20'
+            ? 'bg-white/95 text-[#11151C]'
+            : 'bg-[#0C1017]/95 text-[#F7F5F0] border border-white/25'
         }`}
       >
-        {turn === 'w' ? 'W' : 'B'}
+        {turn === 'w' ? 'White' : 'Black'}
       </span>
     </div>
   );
